@@ -1541,14 +1541,8 @@ button[onclick*="oilquality"],.nav-item[onclick*="oilquality"],#oilquality{displ
 
 </div>
 
-<div class="table-card">
-<div class="table-wrapper">
-
-<table>
-
-<thead>
-<tr>
-<th>Insumo</th>
+<section id="kucheV302Catalog" class="v302-catalog" aria-label="Catálogo visual de materias primas"></section>
+<div class="table-card v302-legacy-table"><div class="table-wrapper"><table><thead><tr><th>Insumo</th>
 <th>Categoría</th>
 <th>Área</th>
 <th>Stock</th>
@@ -3213,7 +3207,7 @@ Cerrar
 </div>
 <div id="posStockBanner" class="pos-stock-banner"></div>
 <div id="posReadyBanner" class="pos-ready-banner" onclick="renderPOS()"></div>
-<div class="card"><div class="card-header"><h2>Mesas</h2><span>Selecciona una mesa para abrir o continuar su comanda</span></div><div id="posTablesGrid" class="pos-table-grid"></div></div>
+<div class="card"><div class="card-header"><h2>Mesas</h2><div class="v302-table-toolbar"><span>Selecciona una mesa para abrir o continuar su comanda</span><button type="button" id="v302AddTableButton" class="primary-button admin-sensitive" onclick="kucheV302OpenTables()">+ Agregar / gestionar mesas</button></div></div><div id="posTablesGrid" class="pos-table-grid"></div></div>
 <div class="pos-workspace" style="margin-top:16px">
   <div class="pos-catalog-card">
     <div class="card-header"><h2>Productos</h2><span>Disponibilidad calculada desde Recetas + Inventario</span></div>
@@ -24104,7 +24098,163 @@ async function v30MakeTableTasks(order){if(!state.installed||!order?.cloudId||!o
 function hookSend(){if(state.hookedSend||typeof sendCurrentPOSOrderToKDS!=='function')return;const originalSend=sendCurrentPOSOrderToKDS;sendCurrentPOSOrderToKDS=function(...args){const active=typeof getActivePOSOrder==='function'?getActivePOSOrder():null;const result=originalSend.apply(this,args);Promise.resolve(result).then(success=>{if(success&&active?.cloudId)v30MakeTableTasks(active);}).catch(e=>console.warn('V30 tareas por mesa:',e.message));return result;};state.hookedSend=true;}
 function boot(){if($('v30-root'))return;root();document.addEventListener('submit',submitted);setInterval(()=>{if(logged()){if(state.org!==org())refresh();kitchenWatch();linkPOSButton();hookSend();}else{if($('v30-open'))$('v30-open').style.display='none';$('v30-floating').style.display='none';}},3500);setInterval(()=>{if(logged())refresh();},16000);if(logged())refresh();}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
-window.KucheV30={open,refresh,convert,calcScenario,salesData,alertsList,lotsForProduct:(id)=>kinds('supplier_lot').concat(kinds('production_lot')).filter(x=>String(x.payload.productId)===String(id)&&num(x.payload.remaining)>0).map(x=>({lotCode:x.payload.lotCode,expiryDate:x.payload.expiryDate,remaining:num(x.payload.remaining),unit:x.payload.unit}))};
+window.KucheV30={open,refresh,convert,calcScenario,salesData,alertsList,
+  metaForProduct:(id)=>payload('product_meta',id),
+  editProductMeta:(id)=>{if(!admin())throw Error('Solo administración.');open('catalog');productEditor(id);},
+  setThresholds:async(id,optimal,minimum,critical)=>{if(!admin())throw Error('Solo administración puede configurar niveles.');
+   const p=oldInventory().find(x=>String(x.id)===String(id));if(!p)throw Error('Producto no encontrado');
+   const o=Number(optimal),m=Number(minimum),c=Number(critical);
+   if(![o,m,c].every(Number.isFinite)||c<0||m<0||o<0||c>m||m>o)throw Error('Debe cumplirse: 0 ≤ crítico ≤ mínimo ≤ óptimo.');
+   await put('product_meta',String(id),{...payload('product_meta',id),optimal:o,minimum:m,critical:c});
+  },
+  lotsForProduct:(id)=>kinds('supplier_lot').concat(kinds('production_lot')).filter(x=>String(x.payload.productId)===String(id)&&num(x.payload.remaining)>0).map(x=>({lotCode:x.payload.lotCode,expiryDate:x.payload.expiryDate,remaining:num(x.payload.remaining),unit:x.payload.unit}))};
 })();
 
+</script>
+
+
+<style id="kuche-v302-corrections-style">
+/* V30.2: original inventory table stays in the DOM for pre-existing calculation hooks. */
+body.kuche-v302-ready:not(.v302-show-table) #ingredients .table-card,body.kuche-v302-ready:not(.v302-show-table) #inventory .v302-legacy-table{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip-path:inset(50%)!important;white-space:nowrap!important;pointer-events:none!important}
+body.kuche-v302-ready.v302-show-table #kucheV302Catalog .v302-card-grid,body.kuche-v302-ready.v302-show-table #kucheV302IngredientsCatalog .v302-card-grid{display:none!important}
+.v302-catalog{margin:16px 0 22px;min-width:0}
+.v302-catalog-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:13px}
+.v302-catalog-head h2{font-size:20px;margin:0;color:#173f35}
+.v302-catalog-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.v302-catalog-actions button,.v302-catalog-actions select{border:1px solid #cfded5;background:#fff;color:#173f35;border-radius:9px;padding:9px 11px;font:inherit;font-size:12px;cursor:pointer}
+.v302-card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(225px,1fr));gap:14px}
+.v302-material-card{min-width:0;background:#fff;border:1px solid #d7e2db;border-radius:14px;overflow:hidden;box-shadow:0 4px 18px rgba(17,54,40,.055);display:flex;flex-direction:column}
+.v302-material-visual{height:156px;background:#eff5f0;display:flex;justify-content:center;align-items:center;overflow:hidden;position:relative}
+.v302-material-visual img{display:block;width:100%;height:100%;object-fit:contain}
+.v302-material-placeholder{font-weight:700;color:#778d80;font-size:12px;text-align:center}
+.v302-material-content{padding:13px;display:flex;flex-direction:column;gap:7px;flex:1}
+.v302-material-card h3{font-size:16px;line-height:1.22;margin:0;color:#173f35;overflow-wrap:anywhere}
+.v302-material-sub{font-size:11px;color:#67776d;overflow-wrap:anywhere}
+.v302-material-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px;line-height:1.3}
+.v302-material-row b{font-weight:800;text-align:right;overflow-wrap:anywhere}
+.v302-material-price{font-size:19px;font-weight:800;color:#173f35}
+.v302-card-buttons{display:flex;gap:7px;margin-top:auto;padding-top:8px;flex-wrap:wrap}
+.v302-card-buttons button{padding:8px 10px;font-size:12px;border:1px solid #a8c4b4;border-radius:9px;background:#fff;color:#173f35;cursor:pointer}
+.v302-card-buttons button.primary{background:#173f35;color:white}
+.v302-material-stock{padding:7px 9px;border-radius:8px;background:#f0f5f1;color:#206347;font-weight:800;font-size:12px}
+.v302-material-stock.warn{background:#fff2d9;color:#865813}.v302-material-stock.danger{background:#ffebe8;color:#a03732}
+.v302-card-levels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding-top:6px;border-top:1px solid #e3ece5}
+.v302-card-levels label{font-size:10px;color:#596d5e;display:flex;flex-direction:column;gap:4px;min-width:0}
+.v302-card-levels input{width:100%;min-width:0;box-sizing:border-box;border:1px solid #d0dcd3;padding:7px 6px;border-radius:7px;font-size:12px}
+.v302-duplicate{font-size:11px;color:#8b581d;background:#fff4e0;border-radius:9px;padding:8px;line-height:1.4}
+.v302-muted{color:#65776c;font-size:11px;line-height:1.45}.v302-empty{padding:20px;background:#fff;border-radius:12px;color:#65776c}
+.v302-tables-dialog{position:fixed;inset:0;background:rgba(9,30,23,.62);display:none;z-index:120200;justify-content:center;align-items:center;padding:15px;box-sizing:border-box}
+.v302-tables-dialog.open{display:flex}.v302-tables-dialog .v302-panel{background:#fff;color:#21382c;width:min(610px,100%);max-height:90dvh;overflow:auto;padding:20px;border-radius:16px;box-shadow:0 18px 70px #0005}
+.v302-tables-dialog h2{font-size:20px;margin:0 0 8px}.v302-tables-dialog .v302-fields{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:10px;margin:14px 0}
+.v302-tables-dialog input{width:100%;box-sizing:border-box;padding:10px;border-radius:9px;border:1px solid #cedbd0}
+.v302-tables-dialog label{font-size:12px;display:block}.v302-tables-dialog button{border:1px solid #cbdad0;border-radius:9px;padding:9px 12px;background:#fff;color:#173f35;cursor:pointer}
+.v302-tables-dialog button.primary{background:#173f35;color:#fff}.v302-tables-dialog .v302-list-item{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #e0e9e2;padding:10px 0;font-size:13px}
+.v302-tables-dialog .v302-list-item button{font-size:11px;padding:6px 8px}
+.v302-table-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.v302-table-toolbar span{font-size:11px;color:#607064}
+/* Three floating controls are placed in non-overlapping corners/rows. */
+#a27Help{right:14px!important;bottom:max(14px,env(safe-area-inset-bottom))!important}
+#v30-floating{right:14px!important;bottom:max(78px,calc(env(safe-area-inset-bottom) + 78px))!important;z-index:9993!important}
+#v30-open{left:14px!important;right:auto!important;bottom:max(14px,env(safe-area-inset-bottom))!important;z-index:9992!important;max-width:calc(100vw - 148px);font-size:11px!important}
+@media(max-width:650px){.v302-card-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.v302-material-visual{height:105px}.v302-material-content{padding:9px}.v302-material-card h3{font-size:13px}.v302-material-price{font-size:15px}.v302-material-row{font-size:11px}.v302-card-levels{gap:3px}.v302-card-levels input{font-size:11px;padding:5px 3px}.v302-tables-dialog .v302-fields{grid-template-columns:1fr 110px}#v30-open{padding:10px 11px!important;max-width:calc(100vw - 152px)}}
+</style>
+
+<script id="kuche-v302-corrections-script">
+/* V30.2 — safe UI corrections: no migrations, no bulk-delete, no inventory auto-adjustments. */
+(()=>{'use strict';
+ const $=id=>document.getElementById(id);
+ const h=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const norm=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toLocaleLowerCase('es');
+ const fmt=x=>Number(x||0).toLocaleString('es-CL',{maximumFractionDigits:3});
+ const money=x=>'$'+Math.round(Number(x)||0).toLocaleString('es-CL');
+ const isAdmin=()=>typeof rtCanManageTables==='function'?rtCanManageTables():['admin','manager'].includes(window.currentSession?.accessRole||'');
+ const meta=p=>window.KucheV30?.metaForProduct?.(p.id)||{};
+ const activeOrg=()=>typeof cloudOrganization!=='undefined'&&cloudOrganization?.id||'local';
+ const validImage=x=>typeof x==='string'&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x);
+ const state={category:'all',photoOrg:'',photos:new Map(),loadingPhoto:false,displayTable:false,dialogEdit:null};
+ function photo(p,m){if(validImage(m.photo))return m.photo;const raw=state.photos.get(String(p.cloudId||p.id))||state.photos.get(String(p.id));return raw&&!raw.deleted&&validImage(raw.image_data)?raw.image_data:null;}
+ async function loadPhotos(){const org=activeOrg();if(state.photoOrg===org||state.loadingPhoto)return;const f=window.kucheProductMediaForms?.local;
+  if(typeof f!=='function')return;state.loadingPhoto=true;
+  try{const records=await f(org);if(activeOrg()!==org)return;state.photos=new Map(records.filter(x=>x.kind==='raw').map(x=>[String(x.product_key),x]));state.photoOrg=org;renderCatalog();}
+  catch(e){console.warn('Fotos de materias primas:',e.message);}finally{state.loadingPhoto=false;}
+ }
+ function groupProducts(rows){const map=new Map();for(const p of rows){const key=norm(p.name);if(!map.has(key))map.set(key,[]);map.get(key).push(p);}return [...map.values()];}
+ function source(){return typeof inventory!=='undefined'&&Array.isArray(inventory)?inventory:[];}
+ function rowItem(p){const m=meta(p),pic=photo(p,m),price=Number(m.buyPrice??p.purchasePriceGross??p.costGross??p.cost??0);
+  const content=Number(m.packageContent||p.basePerPurchase||1)||1,base=m.packageUnit||p.baseUnit||p.unit||'unidad';
+  const qty=Number(p.quantity||0),opt=Number(m.optimal??p.targetStock??Math.max(Number(p.minimum||0),0)),min=Number(m.minimum??p.minimum??0),critical=Number(m.critical??0);
+  const level=qty<=critical&&critical>0||qty<=0&&min>0?'danger':qty<=min&&min>0||qty<=opt&&opt>0?'warn':'';
+  const label=level==='danger'?'Crítico':level==='warn'?'Reponer':'Disponible';
+  const category=m.category||p.category||'Sin categoría',brand=m.brand||p.brand||state.photos.get(String(p.cloudId||p.id))?.brand||'Sin marca';
+  const supplier=m.supplier||p.preferredSupplierName||p.supplierName||'No asignado';
+  const pack=m.packageName||p.purchaseFormat||p.unit||'Unidad';const presentation=state.photos.get(String(p.cloudId||p.id))?.presentation||'';
+  return {p,m,pic,price,content,base,qty,opt,min,critical,level,label,category,brand,supplier,pack,presentation};}
+ function card(products){const grouped=products.length>1,info=rowItem(products[0]),p=info.p;
+  const title=h(p.name),photoTag=info.pic?`<img loading="lazy" src="${h(info.pic)}" alt="${title}">`:`<span class="v302-material-placeholder">Sin fotografía<br>Agregar desde Editar ficha</span>`;
+  if(grouped)return `<article class="v302-material-card"><div class="v302-material-visual">${photoTag}</div><div class="v302-material-content"><h3>${title}</h3><div class="v302-material-sub">${h(info.category)}</div><div class="v302-duplicate"><strong>${products.length} registros del mismo nombre.</strong><br>No se sumaron ni eliminaron existencias. Revisa si son duplicados reales o presentaciones distintas.</div><div class="v302-card-buttons"><button type="button" class="primary" data-v302="duplicates" data-id="${h(p.id)}">Revisar los ${products.length} registros</button></div></div></article>`;
+  const isManager=isAdmin();return `<article class="v302-material-card"><div class="v302-material-visual">${photoTag}</div><div class="v302-material-content"><h3>${title}</h3><div class="v302-material-sub">${h(info.brand)} · ${h(info.category)}</div><div class="v302-material-row"><span>Formato</span><b>${h(info.pack)}${info.presentation?' · '+h(info.presentation):''}</b></div><div class="v302-material-row"><span>Contenido</span><b>${fmt(info.content)} ${h(info.base)}</b></div><div class="v302-material-row"><span>Proveedor frecuente</span><b>${h(info.supplier)}</b></div>${isManager?`<div class="v302-material-row"><span>Último precio ref.</span><b class="v302-material-price">${money(info.price)}</b></div><div class="v302-material-row"><span>Costo unitario ref.</span><b>${money(info.price/info.content)}/${h(info.base)}</b></div>`:''}<div class="v302-material-stock ${info.level}">${h(info.label)} · ${fmt(info.qty)} ${h(p.unit||'')}</div>${isManager?`<div class="v302-card-levels" data-v302-levels="${h(p.id)}"><label>Óptimo<input type="number" min="0" step="any" data-level="optimal" value="${info.opt}"></label><label>Mínimo<input type="number" min="0" step="any" data-level="minimum" value="${info.min}"></label><label>Crítico<input type="number" min="0" step="any" data-level="critical" value="${info.critical}"></label></div>`:`<div class="v302-material-sub">Óptimo ${fmt(info.opt)} · Mínimo ${fmt(info.min)} · Crítico ${fmt(info.critical)}</div>`}<div class="v302-card-buttons"><button type="button" data-v302="edit" data-id="${h(p.id)}">Editar ficha</button>${isManager?`<button type="button" class="primary" data-v302="save-levels" data-id="${h(p.id)}">Guardar niveles</button>`:''}</div></div></article>`;
+ }
+ function renderCatalog(){ensureIngredientsHost();renderCatalogIn($('kucheV302Catalog'),source(),$('searchInput'));renderCatalogIn($('kucheV302IngredientsCatalog'),source().filter(p=>p.inventoryKind!=='prepared'&&['ingredient','supply'].includes(p.inventoryClass||'ingredient')),$('v17IngredientSearch'));}
+ function ensureIngredientsHost(){const page=$('ingredients');if(!page)return;let host=$('kucheV302IngredientsCatalog');if(!host){host=document.createElement('section');host.id='kucheV302IngredientsCatalog';host.className='v302-catalog';host.setAttribute('aria-label','Catálogo visual de materias primas');const table=page.querySelector('.table-card');if(table) table.before(host);else page.appendChild(host);}return host;}
+ function renderCatalogIn(host,rows,search){if(!host)return;const query=norm(search?.value||'');const options=[...new Set(rows.map(p=>rowItem(p).category))].sort((a,b)=>a.localeCompare(b,'es'));
+  if(state.category!=='all'&&!options.includes(state.category))state.category='all';
+  const filtered=rows.filter(p=>{const i=rowItem(p);return (state.category==='all'||i.category===state.category)&&(!query||[p.name,i.brand,i.supplier,i.category].some(x=>norm(x).includes(query)))&&(host.id!=='kucheV302Catalog'||!(typeof lowStockFilter!=='undefined'&&lowStockFilter)||Number(p.quantity)<=Number(p.minimum));});
+  const groups=groupProducts(filtered),duplicates=groupProducts(rows).filter(g=>g.length>1);
+  host.innerHTML=`<div class="v302-catalog-head"><div><h2>Materias primas · Catálogo visual</h2><div class="v302-muted">${groups.length} productos visibles · ${rows.length} registros en inventario</div></div><div class="v302-catalog-actions"><select aria-label="Filtrar por categoría" data-v302-category="true"><option value="all">Todas las categorías</option>${options.map(x=>`<option value="${h(x)}" ${x===state.category?'selected':''}>${h(x)}</option>`).join('')}</select>${duplicates.length?`<button type="button" data-v302="duplicates-report">Revisar ${duplicates.length} nombres repetidos</button>`:''}<button type="button" data-v302="toggle-table">${document.body.classList.contains('v302-show-table')?'Ver tarjetas':'Ver tabla técnica'}</button></div></div><div class="v302-card-grid">${groups.map(card).join('')||'<div class="v302-empty">No hay productos que coincidan con la búsqueda.</div>'}</div>`;
+  document.body.classList.add('kuche-v302-ready');
+ }
+ function openDialog(){let m=$('kucheV302TablesModal');if(m)return m; m=document.createElement('div');m.id='kucheV302TablesModal';m.className='v302-tables-dialog';m.setAttribute('role','dialog');m.setAttribute('aria-modal','true');m.setAttribute('aria-label','Administrar mesas del restaurante');m.innerHTML=`<div class="v302-panel"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2>Gestionar mesas del POS</h2><button type="button" data-v302="tables-close">Cerrar</button></div><p class="v302-muted">Las mesas se vinculan a reservas y comandas. Se sincronizan con Supabase cuando la conexión está disponible.</p><form id="kucheV302TableForm"><div class="v302-fields"><label>Nombre de mesa<input id="kucheV302TableName" required maxlength="80" placeholder="Ej. Mesa 1"></label><label>Capacidad<input id="kucheV302TableCapacity" required type="number" min="1" max="100" step="1" value="4"></label></div><div style="display:flex;gap:8px"><button type="submit" class="primary">Guardar mesa</button><button type="button" data-v302="tables-reset">Nueva mesa</button></div></form><div id="kucheV302TableMessage" class="v302-muted" aria-live="polite" style="margin:10px 0"></div><div id="kucheV302TableList"></div></div>`;document.body.appendChild(m);
+  m.addEventListener('click',e=>{if(e.target===m||e.target.closest('[data-v302="tables-close"]'))closeTables();});
+  m.querySelector('form').addEventListener('submit',saveTable);return m;}
+ function refreshTables(){const box=$('kucheV302TableList');if(!box)return;const rows=typeof diningTables!=='undefined'?diningTables:[];box.innerHTML=rows.length?rows.map(t=>`<div class="v302-list-item"><div><strong>${h(t.name)}</strong><div class="v302-muted">${Number(t.capacity||1)} personas · código ${h(t.id)}</div></div><div><button type="button" data-v302="tables-edit" data-id="${h(t.id)}">Editar</button><button type="button" data-v302="tables-delete" data-id="${h(t.id)}">Eliminar</button></div></div>`).join(''):'<p class="v302-empty">No hay mesas. Crea la primera con el formulario superior.</p>';}
+ function openTables(){if(!isAdmin()){alert('Crear o modificar mesas requiere permiso de administrador.');return;}const m=openDialog();state.dialogEdit=null;resetTable();m.classList.add('open');refreshTables();$('kucheV302TableName')?.focus();}
+ function closeTables(){$('kucheV302TablesModal')?.classList.remove('open');state.dialogEdit=null;}
+ function resetTable(){state.dialogEdit=null;if($('kucheV302TableName'))$('kucheV302TableName').value='';if($('kucheV302TableCapacity'))$('kucheV302TableCapacity').value=4;}
+ function hasActiveOrder(id){return typeof getActiveOrderForTable==='function'&&!!getActiveOrderForTable(id);}
+ async function verifyTableCloud(id,name,capacity){const notice=$('kucheV302TableMessage');if(typeof kucheCloud==='undefined'||!kucheCloud||typeof cloudOrganization==='undefined'||!cloudOrganization?.id){if(notice)notice.textContent='Mesa guardada localmente. Falta verificar sincronización con Supabase antes de usarla en otra tablet.';return;}
+  // The existing saveReservationData schedules the remote upsert; this routine only checks it.
+  const check=async()=>{const {data,error}=await kucheCloud.from('dining_tables').select('id,source_local_id,name,capacity,active').eq('organization_id',cloudOrganization.id).eq('source_local_id',String(id)).eq('active',true).limit(1);if(error)throw error;return (data||[]).some(x=>x.name===name&&Number(x.capacity)===capacity);};
+  for(let attempt=0;attempt<3;attempt++){await new Promise(resolve=>setTimeout(resolve,attempt===0?1200:1700));try{if(await check()){if(notice)notice.textContent='Mesa guardada y verificada en Supabase. Confirma también que aparezca al actualizar la tablet.';return;}}catch(e){console.warn('Verificar mesa en Supabase:',e.message);}}
+  if(notice)notice.textContent='Mesa guardada en este dispositivo, pero SIN CONFIRMACIÓN DE NUBE. No la utilices todavía en pedidos desde varios dispositivos; revisa la conexión.';
+ }
+ function saveTable(e){e.preventDefault();if(!isAdmin())return alert('Solo administración.');const name=$('kucheV302TableName').value.trim(),capacity=Number($('kucheV302TableCapacity').value);if(!name||name.length>80||!Number.isInteger(capacity)||capacity<1||capacity>100){alert('Revisa nombre y capacidad (1–100).');return;}
+  if(diningTables.some(t=>norm(t.name)===norm(name)&&String(t.id)!==String(state.dialogEdit))){alert('Ya existe una mesa con ese nombre.');return;}
+  let savedId;
+  if(state.dialogEdit!==null){const t=diningTables.find(x=>String(x.id)===String(state.dialogEdit));if(!t)return alert('Mesa no encontrada');if(hasActiveOrder(t.id)&&t.name!==name)return alert('No puedes renombrar una mesa con una cuenta abierta. Ciérrala primero.');t.name=name;t.capacity=capacity;savedId=t.id;}
+  else{let id=Date.now();while(diningTables.some(t=>String(t.id)===String(id)))id++;diningTables.push({id,name,capacity});savedId=id;}
+  if(typeof saveReservationData==='function')saveReservationData();
+  if(typeof renderDiningTables==='function')renderDiningTables();if(typeof loadReservationTables==='function')loadReservationTables();if(typeof updateReservationStats==='function')updateReservationStats();if(typeof renderPOS==='function')renderPOS();
+  $('kucheV302TableMessage').textContent='Mesa guardada en el dispositivo. La sincronización con Supabase se realizará mediante el sistema de mesas existente; compruébala en otro dispositivo.';
+  resetTable();refreshTables();void verifyTableCloud(savedId,name,capacity);
+ }
+ function modifyTable(id){const t=diningTables.find(x=>String(x.id)===String(id));if(!t)return;state.dialogEdit=t.id;$('kucheV302TableName').value=t.name;$('kucheV302TableCapacity').value=t.capacity;$('kucheV302TableName').focus();}
+ function deleteTable(id){if(!isAdmin())return;const t=diningTables.find(x=>String(x.id)===String(id));if(!t)return;if(hasActiveOrder(t.id)){alert('Mesa con cuenta activa: no se puede eliminar.');return;}if((typeof reservations!=='undefined'?reservations:[]).some(r=>String(r.tableId)===String(t.id)&&r.status!=='cancelada')){alert('Esta mesa tiene reservas asociadas. Debes trasladarlas o cancelarlas primero.');return;}
+  if(!confirm(`¿Desactivar la mesa «${t.name}»? Se conservarán las cuentas históricas.`))return;
+  diningTables=diningTables.filter(x=>String(x.id)!==String(id));if(typeof saveReservationData==='function')saveReservationData();if(typeof renderPOS==='function')renderPOS();if(typeof renderDiningTables==='function')renderDiningTables();if(typeof loadReservationTables==='function')loadReservationTables();refreshTables();
+ }
+ function inspectDuplicates(selectedName){if(!isAdmin())return;const all=groupProducts(source()).filter(g=>g.length>1);const groups=selectedName?all.filter(g=>norm(g[0].name)===norm(selectedName)):all;
+  let m=$('kucheV302DuplicateModal');if(!m){m=document.createElement('div');m.className='v302-tables-dialog';m.id='kucheV302DuplicateModal';document.body.appendChild(m);m.addEventListener('click',e=>{if(e.target===m||e.target.closest('[data-v302="duplicates-close"]'))m.classList.remove('open');});}
+  m.innerHTML=`<div class="v302-panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><h2>Revisión de nombres repetidos</h2><button type="button" data-v302="duplicates-close">Cerrar</button></div><p class="v302-muted">Estos registros son independientes. No los eliminaremos ni sumaremos automáticamente: podrían tener recetas, lotes, compras o movimientos asociados.</p>${groups.map(g=>`<h3 style="margin:18px 0 5px">${h(g[0].name)} (${g.length})</h3>${g.map(p=>{const info=rowItem(p);return `<div class="v302-list-item"><div><strong>${h(p.name)}</strong><div class="v302-muted">ID ${h(p.id)}${p.cloudId?' · nube '+h(p.cloudId):''} · ${h(info.category)} · ${fmt(info.qty)} ${h(p.unit)} · ${h(info.brand)} · ${h(info.pack)}</div></div><button type="button" data-v302="edit" data-id="${h(p.id)}">Editar este registro</button></div>`}).join('')}`).join('')||'<p>No se detectaron nombres repetidos.</p>'}</div>`;m.classList.add('open');
+ }
+ async function saveLevels(btn){if(!isAdmin())return alert('Solo administración.');const id=btn.dataset.id,group=btn.closest('.v302-material-card')?.querySelector('[data-v302-levels]');if(!group)return;const get=x=>Number(group.querySelector(`[data-level="${x}"]`)?.value);const o=get('optimal'),m=get('minimum'),c=get('critical');if(![o,m,c].every(Number.isFinite)||c<0||m<0||o<0||c>m||m>o)return alert('Los niveles deben cumplir: crítico ≤ mínimo ≤ óptimo, y ser positivos.');
+  try{btn.disabled=true;await window.KucheV30.setThresholds(id,o,m,c);renderCatalog();alert('Niveles guardados en Supabase.');}catch(e){alert('No se pudieron guardar los niveles: '+e.message);}finally{btn.disabled=false;}
+ }
+ function handleClick(e){const b=e.target.closest('[data-v302]');if(!b)return;const type=b.dataset.v302,id=b.dataset.id;
+  if(type==='tables-close')return closeTables();if(type==='tables-reset')return resetTable();if(type==='tables-edit')return modifyTable(id);if(type==='tables-delete')return deleteTable(id);
+  if(type==='duplicates-close')return $('kucheV302DuplicateModal')?.classList.remove('open');
+  if(type==='duplicates-report')return inspectDuplicates(null);
+  if(type==='duplicates'){const p=source().find(x=>String(x.id)===String(id));return inspectDuplicates(p?.name||'');}
+  if(type==='save-levels')return saveLevels(b);
+  if(type==='edit'){const p=source().find(x=>String(x.id)===String(id));if(!p)return alert('Producto no encontrado.');if(isAdmin()&&typeof editProduct==='function'){if($('kucheV302DuplicateModal'))$('kucheV302DuplicateModal').classList.remove('open');return editProduct(p.id);}return alert('Solo administración puede editar fichas.');}
+  if(type==='toggle-table'){document.body.classList.toggle('v302-show-table');renderCatalog();}
+ }
+ function preventNewDuplicate(){const save=window.saveProduct;if(typeof save!=='function'||save.__v302Guard)return;const wrapped=async function(...args){if(typeof editingId!=='undefined'&&editingId===null){const name=$('productName')?.value||'',matching=source().filter(p=>norm(p.name)===norm(name));if(matching.length){alert('Ya existe '+matching.length+' registro(s) con el nombre «'+name.trim()+'». Usa la ficha existente o un nombre que permita distinguir realmente el formato o la marca.');return false;}}return save.apply(this,args);};wrapped.__v302Guard=true;window.saveProduct=wrapped;}
+ function wrapIngredients(){const original=window.kucheV171RenderIngredients;if(typeof original!=='function'||original.__v302Wrapped)return;const fn=function(...args){const result=original.apply(this,args);renderCatalog();return result;};fn.__v302Wrapped=true;window.kucheV171RenderIngredients=fn;}
+ function wrapRender(){const original=window.renderInventory;if(typeof original!=='function'||original.__v302Wrapped)return;const fn=function(...args){const result=original.apply(this,args);renderCatalog();return result;};fn.__v302Wrapped=true;window.renderInventory=fn;}
+ function init(){const page=$('inventory');if(!page)return;ensureIngredientsHost();wrapRender();wrapIngredients();preventNewDuplicate();document.addEventListener('click',handleClick);document.addEventListener('change',e=>{if(e.target?.matches?.('[data-v302-category]')){state.category=e.target.value;renderCatalog();}});
+  document.body.classList.add('kuche-v302-ready');renderCatalog();loadPhotos();
+  window.kucheV302OpenTables=openTables;window.kucheV302RenderCatalog=renderCatalog;
+  if(!window.__kucheV302PhotoTimer)window.__kucheV302PhotoTimer=setInterval(()=>{if($('inventory')?.classList.contains('active')||$('ingredients')?.classList.contains('active')){if(activeOrg()!==state.photoOrg)loadPhotos();if(!document.activeElement?.closest('.v302-catalog'))renderCatalog();}},30000);
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
 </script>
