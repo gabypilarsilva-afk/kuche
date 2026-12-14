@@ -13207,6 +13207,9 @@ async function rtSyncCloudOrder(order){
      paymentLines:order.paymentLines||[],
      tipMethod:order.tipMethod||null,
      cashRegisterLocalId:order.cashRegisterId||null,
+     fulfillmentType:order.fulfillmentType||null,
+     fulfillmentUpdatedAt:order.fulfillmentUpdatedAt||null,
+     takeawayPackagingApplied:!!order.takeawayPackagingApplied,
      kucheClosure:{closedByName:order.closedBy||null,closedAt:order.closedAt||order.cancelledAt||null}
    },
    payment_note:order.paymentNote||null,
@@ -13383,6 +13386,9 @@ function rtMapCloudOrder(row,itemsByOrder){
    tipMethod:payment.tipMethod||null,
    payments:payment.payments||{},
    paymentNote:row.payment_note||"",
+   fulfillmentType:payment.fulfillmentType||null,
+   fulfillmentUpdatedAt:payment.fulfillmentUpdatedAt||null,
+   takeawayPackagingApplied:!!payment.takeawayPackagingApplied,
    productionStatus:row.production_status||"open",
    lastSentAt:row.production_sent_at||null,
    lastSentBy:row.production_sent_by_name||null,
@@ -13417,7 +13423,17 @@ async function rtLoadOrdersFromCloud(){
    }
    const byOrder={};
    itemRows.forEach(x=>(byOrder[x.order_id]||(byOrder[x.order_id]=[])).push(x));
-   const cloudMapped=(ordersRows||[]).map(x=>rtMapCloudOrder(x,byOrder));
+   const previousOrders=new Map(posOrders.map(o=>[String(o.id),o]));
+   const cloudMapped=(ordersRows||[]).map(x=>{
+     const remote=rtMapCloudOrder(x,byOrder),local=previousOrders.get(String(remote.id));
+     // Do not overwrite a local selection while an earlier cloud reload is in flight.
+     if(local?.fulfillmentType&&(!remote.fulfillmentType||Date.parse(local.fulfillmentUpdatedAt||0)>Date.parse(remote.fulfillmentUpdatedAt||0))){
+       remote.fulfillmentType=local.fulfillmentType;
+       remote.fulfillmentUpdatedAt=local.fulfillmentUpdatedAt||null;
+       remote.takeawayPackagingApplied=!!local.takeawayPackagingApplied||!!remote.takeawayPackagingApplied;
+     }
+     return remote;
+   });
    const cloudKeys=new Set(cloudMapped.map(x=>String(x.id)));
    const localOnly=posOrders.filter(x=>!x.cloudId&&!cloudKeys.has(String(x.id)));
    realtimePOSApplyingCloud=true;
@@ -14184,7 +14200,17 @@ rtLoadOrdersFromCloud=async function(){
    ops2KDSByOrderItem=new Map();
    kdsRows.forEach(k=>{if(k.order_item_id)ops2KDSByOrderItem.set(k.order_item_id,k);});
    const byOrder={};itemRows.forEach(x=>(byOrder[x.order_id]||(byOrder[x.order_id]=[])).push(x));
-   const cloudMapped=(ordersRows||[]).map(x=>rtMapCloudOrder(x,byOrder));
+   const previousOrders=new Map(posOrders.map(o=>[String(o.id),o]));
+   const cloudMapped=(ordersRows||[]).map(x=>{
+     const remote=rtMapCloudOrder(x,byOrder),local=previousOrders.get(String(remote.id));
+     // Do not overwrite a local selection while an earlier cloud reload is in flight.
+     if(local?.fulfillmentType&&(!remote.fulfillmentType||Date.parse(local.fulfillmentUpdatedAt||0)>Date.parse(remote.fulfillmentUpdatedAt||0))){
+       remote.fulfillmentType=local.fulfillmentType;
+       remote.fulfillmentUpdatedAt=local.fulfillmentUpdatedAt||null;
+       remote.takeawayPackagingApplied=!!local.takeawayPackagingApplied||!!remote.takeawayPackagingApplied;
+     }
+     return remote;
+   });
    const cloudKeys=new Set(cloudMapped.map(x=>String(x.id)));
    const localOnly=posOrders.filter(x=>!x.cloudId&&!cloudKeys.has(String(x.id)));
    realtimePOSApplyingCloud=true;posOrders=[...cloudMapped,...localOnly];
@@ -14525,21 +14551,20 @@ async function ops3EnsureCloudInventoryItem(product,{allowInitialMigration=true}
      if(error)throw error;
      if(data){
        if(data.active===false){
-         const {error:reactivateErr}=await kucheCloud.from("inventory_items").update({
-           active:true,name:product.name,category:product.category||null,unit:product.unit,
-           minimum:Number(product.minimum||0)
-         }).eq("id",data.id).eq("organization_id",cloudOrganization.id);
-         if(reactivateErr)throw reactivateErr;
+         console.warn("Un producto archivado no se reactivará automáticamente:",product.name);
+         return null;
        }
        return data.id;
      }
    }
    const {data:found,error:findErr}=await kucheCloud.from("inventory_items")
      .select("id,name,category,unit,quantity,minimum,unit_cost,active")
-     .eq("organization_id",cloudOrganization.id).eq("name",product.name).limit(1);
+     .eq("organization_id",cloudOrganization.id).eq("name",product.name).eq("active",true).limit(25);
    if(findErr)throw findErr;
-   if(found?.length){
-     const row=found[0];product.cloudId=row.id;
+   const same=(found||[]).filter(x=>String(x.unit)===String(product.unit)&&String(x.category||'')===String(product.category||''));
+   if(same.length>1){console.warn("Materia prima ambigua en Supabase: se requiere corregir duplicados",product.name);return null;}
+   if(same.length===1){
+     const row=same[0];product.cloudId=row.id;
      const cloudQty=Number(row.quantity||0),localQty=Number(product.quantity||0),cloudCost=Number(row.unit_cost||0),localCost=Number(product.cost||0);
      const updateBase={active:true,category:product.category||null,unit:product.unit,minimum:Number(product.minimum||0)};
      if(allowInitialMigration && cloudQty===0 && cloudCost===0 && localQty>0){
@@ -14587,7 +14612,8 @@ async function ops3RefreshInventoryFromCloud(){
    inventory=inventory.filter(p=>!rtIsUUID(p.cloudId)||activeCloudIds.has(String(p.cloudId)));
 
    rows.forEach(row=>{
-     let p=inventory.find(x=>String(x.cloudId)===String(row.id))||inventory.find(x=>String(x.name).toLowerCase()===String(row.name).toLowerCase());
+     let p=inventory.find(x=>String(x.cloudId)===String(row.id));
+  if(!p){const candidates=inventory.filter(x=>!x.cloudId&&String(x.name).toLowerCase()===String(row.name).toLowerCase()&&String(x.unit)===String(row.unit)&&String(x.category||"")===String(row.category||""));if(candidates.length===1)p=candidates[0];}
      if(!p){
        const area="cocina";
        p={id:Date.now()+Math.random(),cloudId:row.id,name:row.name,category:row.category||"Otros",unit:row.unit,quantity:Number(row.quantity||0),minimum:Number(row.minimum||0),cost:Number(row.unit_cost||0),primaryArea:area,areaStocks:{[area]:Number(row.quantity||0)}};
@@ -15376,7 +15402,8 @@ handleCloudSession=async function(session){await _opsFinalHandleCloudSession(ses
 
 /* Carga metadata avanzada de inventario desde cloud */
 const _opsFinalRefreshInventoryCloud=ops3RefreshInventoryFromCloud;
-ops3RefreshInventoryFromCloud=async function(){if(!kucheCloud||!cloudOrganization)return;try{const {data,error}=await kucheCloud.from("inventory_items").select("id,name,category,unit,quantity,minimum,unit_cost,unit_cost_net,unit_cost_gross,vat_pct,base_unit,base_units_per_purchase,yield_pct,consumption_mode,unit_conversions,shelf_life_days,bulk_purchase_allowed,active").eq("organization_id",cloudOrganization.id).eq("active",true).order("name");if(error)throw error;(data||[]).forEach(row=>{let p=inventory.find(x=>String(x.cloudId)===String(row.id))||inventory.find(x=>String(x.name).toLowerCase()===String(row.name).toLowerCase());if(!p){p={id:Date.now()+Math.random(),cloudId:row.id,name:row.name,category:row.category||"Otros",unit:row.unit,quantity:Number(row.quantity||0),minimum:Number(row.minimum||0),cost:Number(row.unit_cost_net??row.unit_cost??0),primaryArea:"cocina",areaStocks:{cocina:Number(row.quantity||0)}};inventory.push(p);}else{normalizeAreaStocks();const old=Number(p.quantity||0),next=Number(row.quantity||0),delta=next-old,area=p.primaryArea||inferInventoryArea(p);p.areaStocks[area]=Math.max(0,Number(p.areaStocks?.[area]||0)+delta);Object.assign(p,{cloudId:row.id,name:row.name,category:row.category||p.category,unit:row.unit,quantity:next,minimum:Number(row.minimum||0),cost:Number(row.unit_cost_net??row.unit_cost??0)});}Object.assign(p,{baseUnit:row.base_unit||row.unit,basePerPurchase:Number(row.base_units_per_purchase||1),yieldPct:Number(row.yield_pct||100),consumptionMode:row.consumption_mode||"exact",conversions:Array.isArray(row.unit_conversions)?row.unit_conversions:[],vatPct:Number(row.vat_pct??costSettings.vat??19),costNet:Number(row.unit_cost_net??row.unit_cost??0),costGross:Number(row.unit_cost_gross??0),shelfLifeDays:Number(row.shelf_life_days||0),bulkAllowed:row.bulk_purchase_allowed!==false});opsFinalNormalizeProduct(p);});saveInventory();renderInventory();renderInventoryAreas();loadMovementProducts();renderRecipes();updateDashboard();renderSmartPurchases();}catch(e){console.warn("Inventario avanzado cloud",e.message);await _opsFinalRefreshInventoryCloud();}};
+ops3RefreshInventoryFromCloud=async function(){if(!kucheCloud||!cloudOrganization)return;try{const {data,error}=await kucheCloud.from("inventory_items").select("id,name,category,unit,quantity,minimum,unit_cost,unit_cost_net,unit_cost_gross,vat_pct,base_unit,base_units_per_purchase,yield_pct,consumption_mode,unit_conversions,shelf_life_days,bulk_purchase_allowed,active").eq("organization_id",cloudOrganization.id).eq("active",true).order("name");if(error)throw error;(data||[]).forEach(row=>{let p=inventory.find(x=>String(x.cloudId)===String(row.id));
+  if(!p){const candidates=inventory.filter(x=>!x.cloudId&&String(x.name).toLowerCase()===String(row.name).toLowerCase()&&String(x.unit)===String(row.unit)&&String(x.category||"")===String(row.category||""));if(candidates.length===1)p=candidates[0];}if(!p){p={id:Date.now()+Math.random(),cloudId:row.id,name:row.name,category:row.category||"Otros",unit:row.unit,quantity:Number(row.quantity||0),minimum:Number(row.minimum||0),cost:Number(row.unit_cost_net??row.unit_cost??0),primaryArea:"cocina",areaStocks:{cocina:Number(row.quantity||0)}};inventory.push(p);}else{normalizeAreaStocks();const old=Number(p.quantity||0),next=Number(row.quantity||0),delta=next-old,area=p.primaryArea||inferInventoryArea(p);p.areaStocks[area]=Math.max(0,Number(p.areaStocks?.[area]||0)+delta);Object.assign(p,{cloudId:row.id,name:row.name,category:row.category||p.category,unit:row.unit,quantity:next,minimum:Number(row.minimum||0),cost:Number(row.unit_cost_net??row.unit_cost??0)});}Object.assign(p,{baseUnit:row.base_unit||row.unit,basePerPurchase:Number(row.base_units_per_purchase||1),yieldPct:Number(row.yield_pct||100),consumptionMode:row.consumption_mode||"exact",conversions:Array.isArray(row.unit_conversions)?row.unit_conversions:[],vatPct:Number(row.vat_pct??costSettings.vat??19),costNet:Number(row.unit_cost_net??row.unit_cost??0),costGross:Number(row.unit_cost_gross??0),shelfLifeDays:Number(row.shelf_life_days||0),bulkAllowed:row.bulk_purchase_allowed!==false});opsFinalNormalizeProduct(p);});saveInventory();renderInventory();renderInventoryAreas();loadMovementProducts();renderRecipes();updateDashboard();renderSmartPurchases();}catch(e){console.warn("Inventario avanzado cloud",e.message);await _opsFinalRefreshInventoryCloud();}};
 
 /* Recetario cloud lee campos nuevos */
 const _opsFinalGetRecipeGuideList=getRecipeGuideList;
@@ -19924,6 +19951,7 @@ function kucheV172NormalizeExtra(extra={}){
     unit:String(extra.unit||product?.baseUnit||product?.unit||"unidad"),
     price:Math.max(0,Number(extra.price)||0),
     prepMinutesDelta:Math.max(0,Number(extra.prepMinutesDelta)||0),
+    allowedStations:String(extra.allowedStations||(/shot|jarabe|sirope|café|cafe|bebida|limonada|leche|hielo/i.test(extra.label||"")?"Barra":"Cocina")),
     active:extra.active!==false
   };
 }
@@ -20007,13 +20035,15 @@ function kucheV172OpenExtraForm(id=null){
   kucheV172RefreshExtraUnit(extra?.unit||"");
   document.getElementById("kucheV172ExtraPrice").value=Number(extra?.price||0);
   document.getElementById("kucheV172ExtraMinutes").value=Number(extra?.prepMinutesDelta||0);
+  const stationField=document.getElementById("kucheV303ExtraStations");
+  if(stationField)stationField.value=extra?.allowedStations||(/shot|jarabe|sirope|café|cafe|bebida|limonada|leche|hielo/i.test(extra?.label||"")?"Barra":"Cocina");
   document.getElementById("kucheV172ExtraLabel").focus();
 }
 function kucheV172CloseExtraForm(){document.getElementById("kucheV172ExtraForm")?.classList.remove("open");kucheV172EditingExtraId=null;}
 async function kucheV172SaveGlobalExtra(){
   const label=document.getElementById("kucheV172ExtraLabel")?.value.trim(),productId=document.getElementById("kucheV172ExtraProduct")?.value,product=inventory.find(p=>String(p.id)===String(productId)),quantity=Number(document.getElementById("kucheV172ExtraQuantity")?.value)||0;
   if(!label||!product||quantity<=0){alert("Completa el nombre, la materia prima y una cantidad mayor que cero.");return;}
-  const data=kucheV172NormalizeExtra({id:kucheV172EditingExtraId||kucheV172ExtraId(),label,productId:product.id,productName:product.name,quantity,unit:document.getElementById("kucheV172ExtraUnit")?.value||product.unit,price:Number(document.getElementById("kucheV172ExtraPrice")?.value)||0,prepMinutesDelta:Number(document.getElementById("kucheV172ExtraMinutes")?.value)||0,active:true});
+  const data=kucheV172NormalizeExtra({id:kucheV172EditingExtraId||kucheV172ExtraId(),label,productId:product.id,productName:product.name,quantity,unit:document.getElementById("kucheV172ExtraUnit")?.value||product.unit,price:Number(document.getElementById("kucheV172ExtraPrice")?.value)||0,prepMinutesDelta:Number(document.getElementById("kucheV172ExtraMinutes")?.value)||0,allowedStations:document.getElementById("kucheV303ExtraStations")?.value||"Cocina",active:true});
   const index=kucheV172GlobalExtras.findIndex(e=>String(e.id)===String(data.id));if(index>=0)kucheV172GlobalExtras[index]=data;else kucheV172GlobalExtras.push(data);
   await kucheV172PersistGlobalExtras(true);kucheV172CloseExtraForm();
 }
@@ -24191,7 +24221,7 @@ body.kuche-v302-ready.v302-show-table #kucheV302Catalog .v302-card-grid,body.kuc
  function card(products){const grouped=products.length>1,info=rowItem(products[0]),p=info.p;
   const title=h(p.name),photoTag=info.pic?`<img loading="lazy" src="${h(info.pic)}" alt="${title}">`:`<span class="v302-material-placeholder">Sin fotografía<br>Agregar desde Editar ficha</span>`;
   if(grouped)return `<article class="v302-material-card"><div class="v302-material-visual">${photoTag}</div><div class="v302-material-content"><h3>${title}</h3><div class="v302-material-sub">${h(info.category)}</div><div class="v302-duplicate"><strong>${products.length} registros del mismo nombre.</strong><br>No se sumaron ni eliminaron existencias. Revisa si son duplicados reales o presentaciones distintas.</div><div class="v302-card-buttons"><button type="button" class="primary" data-v302="duplicates" data-id="${h(p.id)}">Revisar los ${products.length} registros</button></div></div></article>`;
-  const isManager=isAdmin();return `<article class="v302-material-card"><div class="v302-material-visual">${photoTag}</div><div class="v302-material-content"><h3>${title}</h3><div class="v302-material-sub">${h(info.brand)} · ${h(info.category)}</div><div class="v302-material-row"><span>Formato</span><b>${h(info.pack)}${info.presentation?' · '+h(info.presentation):''}</b></div><div class="v302-material-row"><span>Contenido</span><b>${fmt(info.content)} ${h(info.base)}</b></div><div class="v302-material-row"><span>Proveedor frecuente</span><b>${h(info.supplier)}</b></div>${isManager?`<div class="v302-material-row"><span>Último precio ref.</span><b class="v302-material-price">${money(info.price)}</b></div><div class="v302-material-row"><span>Costo unitario ref.</span><b>${money(info.price/info.content)}/${h(info.base)}</b></div>`:''}<div class="v302-material-stock ${info.level}">${h(info.label)} · ${fmt(info.qty)} ${h(p.unit||'')}</div>${isManager?`<div class="v302-card-levels" data-v302-levels="${h(p.id)}"><label>Óptimo<input type="number" min="0" step="any" data-level="optimal" value="${info.opt}"></label><label>Mínimo<input type="number" min="0" step="any" data-level="minimum" value="${info.min}"></label><label>Crítico<input type="number" min="0" step="any" data-level="critical" value="${info.critical}"></label></div>`:`<div class="v302-material-sub">Óptimo ${fmt(info.opt)} · Mínimo ${fmt(info.min)} · Crítico ${fmt(info.critical)}</div>`}<div class="v302-card-buttons"><button type="button" data-v302="edit" data-id="${h(p.id)}">Editar ficha</button>${isManager?`<button type="button" class="primary" data-v302="save-levels" data-id="${h(p.id)}">Guardar niveles</button>`:''}</div></div></article>`;
+  const isManager=isAdmin();return `<article class="v302-material-card"><div class="v302-material-visual">${photoTag}</div><div class="v302-material-content"><h3>${title}</h3><div class="v302-material-sub">${h(info.brand)} · ${h(info.category)}</div><div class="v302-material-row"><span>Formato</span><b>${h(info.pack)}${info.presentation?' · '+h(info.presentation):''}</b></div><div class="v302-material-row"><span>Contenido</span><b>${fmt(info.content)} ${h(info.base)}</b></div><div class="v302-material-row"><span>Proveedor frecuente</span><b>${h(info.supplier)}</b></div>${isManager?`<div class="v302-material-row"><span>Último precio ref.</span><b class="v302-material-price">${money(info.price)}</b></div><div class="v302-material-row"><span>Costo unitario ref.</span><b>${money(info.price/info.content)}/${h(info.base)}</b></div>`:''}<div class="v302-material-stock ${info.level}">${h(info.label)} · ${fmt(info.qty)} ${h(p.unit||'')}</div>${isManager?`<div class="v302-card-levels" data-v302-levels="${h(p.id)}"><label>Óptimo<input type="number" min="0" step="any" data-level="optimal" value="${info.opt}"></label><label>Mínimo<input type="number" min="0" step="any" data-level="minimum" value="${info.min}"></label><label>Crítico<input type="number" min="0" step="any" data-level="critical" value="${info.critical}"></label></div>`:`<div class="v302-material-sub">Óptimo ${fmt(info.opt)} · Mínimo ${fmt(info.min)} · Crítico ${fmt(info.critical)}</div>`}<div class="v302-card-buttons"><button type="button" data-v302="edit" data-id="${h(p.id)}">Editar ficha</button>${isManager?`<button type="button" class="danger" data-v303-delete="${h(p.id)}">Eliminar / archivar</button><button type="button" class="primary" data-v302="save-levels" data-id="${h(p.id)}">Guardar niveles</button>`:''}</div></div></article>`;
  }
  function renderCatalog(){ensureIngredientsHost();renderCatalogIn($('kucheV302Catalog'),source(),$('searchInput'));renderCatalogIn($('kucheV302IngredientsCatalog'),source().filter(p=>p.inventoryKind!=='prepared'&&['ingredient','supply'].includes(p.inventoryClass||'ingredient')),$('v17IngredientSearch'));}
  function ensureIngredientsHost(){const page=$('ingredients');if(!page)return;let host=$('kucheV302IngredientsCatalog');if(!host){host=document.createElement('section');host.id='kucheV302IngredientsCatalog';host.className='v302-catalog';host.setAttribute('aria-label','Catálogo visual de materias primas');const table=page.querySelector('.table-card');if(table) table.before(host);else page.appendChild(host);}return host;}
@@ -24233,7 +24263,7 @@ body.kuche-v302-ready.v302-show-table #kucheV302Catalog .v302-card-grid,body.kuc
  }
  function inspectDuplicates(selectedName){if(!isAdmin())return;const all=groupProducts(source()).filter(g=>g.length>1);const groups=selectedName?all.filter(g=>norm(g[0].name)===norm(selectedName)):all;
   let m=$('kucheV302DuplicateModal');if(!m){m=document.createElement('div');m.className='v302-tables-dialog';m.id='kucheV302DuplicateModal';document.body.appendChild(m);m.addEventListener('click',e=>{if(e.target===m||e.target.closest('[data-v302="duplicates-close"]'))m.classList.remove('open');});}
-  m.innerHTML=`<div class="v302-panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><h2>Revisión de nombres repetidos</h2><button type="button" data-v302="duplicates-close">Cerrar</button></div><p class="v302-muted">Estos registros son independientes. No los eliminaremos ni sumaremos automáticamente: podrían tener recetas, lotes, compras o movimientos asociados.</p>${groups.map(g=>`<h3 style="margin:18px 0 5px">${h(g[0].name)} (${g.length})</h3>${g.map(p=>{const info=rowItem(p);return `<div class="v302-list-item"><div><strong>${h(p.name)}</strong><div class="v302-muted">ID ${h(p.id)}${p.cloudId?' · nube '+h(p.cloudId):''} · ${h(info.category)} · ${fmt(info.qty)} ${h(p.unit)} · ${h(info.brand)} · ${h(info.pack)}</div></div><button type="button" data-v302="edit" data-id="${h(p.id)}">Editar este registro</button></div>`}).join('')}`).join('')||'<p>No se detectaron nombres repetidos.</p>'}</div>`;m.classList.add('open');
+  m.innerHTML=`<div class="v302-panel"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><h2>Revisión de nombres repetidos</h2><button type="button" data-v302="duplicates-close">Cerrar</button></div><p class="v302-muted">Estos registros son independientes. No los eliminaremos ni sumaremos automáticamente: podrían tener recetas, lotes, compras o movimientos asociados.</p>${groups.map(g=>`<h3 style="margin:18px 0 5px">${h(g[0].name)} (${g.length})</h3>${g.map(p=>{const info=rowItem(p);return `<div class="v302-list-item"><div><strong>${h(p.name)}</strong><div class="v302-muted">ID ${h(p.id)}${p.cloudId?' · nube '+h(p.cloudId):''} · ${h(info.category)} · ${fmt(info.qty)} ${h(p.unit)} · ${h(info.brand)} · ${h(info.pack)}</div></div><span style="display:flex;gap:7px;flex-wrap:wrap"><button type="button" data-v302="edit" data-id="${h(p.id)}">Editar este registro</button><button type="button" data-v303-delete="${h(p.id)}">Eliminar / archivar</button></span></div>`}).join('')}`).join('')||'<p>No se detectaron nombres repetidos.</p>'}</div>`;m.classList.add('open');
  }
  async function saveLevels(btn){if(!isAdmin())return alert('Solo administración.');const id=btn.dataset.id,group=btn.closest('.v302-material-card')?.querySelector('[data-v302-levels]');if(!group)return;const get=x=>Number(group.querySelector(`[data-level="${x}"]`)?.value);const o=get('optimal'),m=get('minimum'),c=get('critical');if(![o,m,c].every(Number.isFinite)||c<0||m<0||o<0||c>m||m>o)return alert('Los niveles deben cumplir: crítico ≤ mínimo ≤ óptimo, y ser positivos.');
   try{btn.disabled=true;await window.KucheV30.setThresholds(id,o,m,c);renderCatalog();alert('Niveles guardados en Supabase.');}catch(e){alert('No se pudieron guardar los niveles: '+e.message);}finally{btn.disabled=false;}
@@ -24256,5 +24286,144 @@ body.kuche-v302-ready.v302-show-table #kucheV302Catalog .v302-card-grid,body.kuc
   if(!window.__kucheV302PhotoTimer)window.__kucheV302PhotoTimer=setInterval(()=>{if($('inventory')?.classList.contains('active')||$('ingredients')?.classList.contains('active')){if(activeOrg()!==state.photoOrg)loadPhotos();if(!document.activeElement?.closest('.v302-catalog'))renderCatalog();}},30000);
  }
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
+</script>
+
+<style id="kuche-v303-fixes-style">
+/* V30.3 — modifiers, POS stability, archived material UX. */
+#kucheV303ReplacementBox {border:1px solid #d1e0d7;background:#f4f8f5;border-radius:12px;padding:13px;margin:12px 0}
+#kucheV303ReplacementBox h3{margin:0 0 8px;color:#173f35;font-size:15px}
+.kuche-v303-swap{display:grid;grid-template-columns:minmax(140px,1fr) minmax(150px,1fr);gap:10px;margin:10px 0;align-items:center}
+.kuche-v303-swap select{padding:9px;border:1px solid #bed5c6;border-radius:9px;width:100%;font:inherit;background:white}
+.kuche-v303-hint{font-size:11px;color:#52675b;line-height:1.5}
+.v302-card-buttons button.danger{border-color:#bb6e67;color:#9e3535;background:#fff5f3}
+#v303-extra-kind-wrap{margin-top:9px}
+#v303-extra-kind-wrap select{width:100%;padding:9px;border:1px solid #d3e0d6;border-radius:8px}
+@media(max-width:650px){.kuche-v303-swap{grid-template-columns:1fr}}
+</style>
+<script id="kuche-v303-fixes-script">
+/* Corrective layer V30.3: preserves old orders and inventory movements. */
+(function(){'use strict';
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+const ownAdmin=()=>typeof rtCanManageTables==='function'&&rtCanManageTables();
+const drink=r=>{
+ const title=norm(r?.name),category=norm(r?.category),station=norm(typeof getRecipeStation==='function'?getRecipeStation(r):r?.station||'');
+ return /bebida|bebestible|jugo|limonada|cafe|te |te$|milkshake|smoothie|agua|gaseosa|cola|refresco|mocktail|coctel|cerveza|batido|infusion/.test(title+' '+category)||
+  (station.includes('bar')&&/bebida|bebestible|jugo|limonada|cafe|te|coctel|refresco|milkshake/.test(category));
+};
+// The old extras list was global for all products, including drinks. Limit by type/station.
+const previousExtras=window.kucheV172ExtrasForRecipe;
+if(typeof previousExtras==='function')window.kucheV172ExtrasForRecipe=function(recipe){
+ const isDrink=drink(recipe);
+ return previousExtras(recipe).filter(e=>{
+   const scope=String(e.allowedStations||(/shot|jarabe|sirope|café|cafe|bebida|limonada|leche|hielo/i.test(e.label||'')?'Barra':'Cocina'));
+   if(scope==='Ambas')return true;
+   return isDrink?scope==='Barra':scope!=='Barra';
+ });
+};
+// Add one explicit per-extra setting for administrators; default sauces to kitchen.
+function installExtraScope(){
+ const form=$('kucheV172ExtraForm');if(!form||$('kucheV303ExtraStations'))return;
+ const host=document.createElement('div');host.id='v303-extra-kind-wrap';host.className='field';
+ host.innerHTML='<label for="kucheV303ExtraStations">¿Dónde se puede ofrecer este extra?</label><select id="kucheV303ExtraStations"><option value="Cocina">Solo comidas / cocina</option><option value="Barra">Solo bebestibles / barra</option><option value="Ambas">Comidas y bebestibles</option></select><div class="kuche-v303-hint">Ej.: kétchup solo en comidas; shot de café solo en bebestibles.</div>';
+ form.appendChild(host);
+}
+// Protein substitution: individually select a configured alternative; use exact existing extra
+// quantity/unit/price so the POS, kitchen and inventory share one representation.
+function isProtein(ing){const p=inventory.find(x=>String(x.id)===String(ing.productId));return /hamburguesa|patty|medallon|medall[oó]n|proteina|prote[ií]na|carne vegetal|carne de res/i.test((ing.productName||'')+' '+(p?.name||''));}
+function alternatives(recipe,ing){
+ const extras=typeof kucheV172ExtrasForRecipe==='function'?kucheV172ExtrasForRecipe(recipe):[];
+ return extras.filter(e=>String(e.productId)!==String(ing.productId)&&/hamburguesa|patty|medallon|medall[oó]n|res|vacuno|vegetal|pollo/i.test((e.productName||'')+' '+(e.label||'')))
+   .map(e=>({...e,label:'CAMBIAR '+(ing.productName||'proteína')+' POR '+(e.productName||e.label),isReplacement:true,replacedProductId:ing.productId}));
+}
+let swapOptions=new Map();
+function installReplacements(){
+ const recipe=recipes.find(r=>String(r.id)===String(opsFinalCustomizer?.recipeId));const box=$('productCustomizerPanel');if(!box||!recipe)return;
+ let host=$('kucheV303ReplacementBox');if(!host){host=document.createElement('section');host.id='kucheV303ReplacementBox';host.innerHTML='<h3>Cambiar ingrediente por otro</h3><div id="kucheV303ReplacementRows"></div><p class="kuche-v303-hint">Se puede cambiar cada hamburguesa por separado. Los reemplazos utilizan el precio y la cantidad configurados en Recetas → Extras.</p>';const anchor=$('productCustomizerRemoveBox');anchor?.insertAdjacentElement('afterend',host);}
+ swapOptions=new Map();let html='';let count=0;
+ for(const ing of (recipe.ingredients||[]).filter(i=>i.removable&&isProtein(i))){
+   count++;const opts=alternatives(recipe,ing);swapOptions.set(String(ing.productId),opts);
+   const p=inventory.find(x=>String(x.id)===String(ing.productId));const label=ing.productName||p?.name||'Proteína';
+   html+='<div class="kuche-v303-swap" data-v303-from="'+esc(ing.productId)+'" style="display:none"><strong>'+esc(label)+'</strong><select class="kuche-v303-swap-select" data-from="'+esc(ing.productId)+'" onchange="updateProductCustomizerSummary()"><option value="">Sin sustitución</option>'+opts.map((e,i)=>'<option value="'+i+'">'+esc(e.productName||e.label)+' · +$'+Number(e.price||0).toLocaleString('es-CL')+'</option>').join('')+'</select></div>';
+   if(!opts.length)html+='<p class="kuche-v303-hint">Para reemplazar '+esc(label)+', configura primero la nueva proteína como extra en Recetas, con gramaje y precio definidos.</p>';
+ }
+ host.style.display=count?'':'none';$('kucheV303ReplacementRows').innerHTML=html;
+ updateSwapVisibility();
+}
+function updateSwapVisibility(){
+ document.querySelectorAll('.kuche-v303-swap').forEach(row=>{
+ const checked=[...document.querySelectorAll('.productRemoveCheck:checked')].some(c=>String(c.value)===String(row.dataset.v303From));
+ row.style.display=checked?'grid':'none';if(!checked){const sel=row.querySelector('select');if(sel)sel.value='';}
+ });
+}
+const previousOpen=window.openProductCustomizer;
+if(typeof previousOpen==='function')window.openProductCustomizer=function(...args){const out=previousOpen.apply(this,args);installReplacements();window.updateProductCustomizerSummary();return out;};
+const previousSelected=window.opsFinalSelectedCustomizer;
+if(typeof previousSelected==='function')window.opsFinalSelectedCustomizer=function(...args){const s=previousSelected.apply(this,args);if(!s)return s;
+ s.extras=s.extras||[];
+ document.querySelectorAll('.kuche-v303-swap-select').forEach(select=>{const checked=s.removed?.some(x=>String(x.productId)===String(select.dataset.from));if(!checked||select.value==='')return;const chosen=swapOptions.get(String(select.dataset.from))?.[Number(select.value)];if(chosen)s.extras.push({...chosen});});
+ return s;
+};
+const previousSummary=window.updateProductCustomizerSummary;
+if(typeof previousSummary==='function')window.updateProductCustomizerSummary=function(...args){updateSwapVisibility();return previousSummary.apply(this,args);};
+const previousMods=window.opsFinalModifierText;
+if(typeof previousMods==='function')window.opsFinalModifierText=function(item){const m=item?.modifiers;if(!m)return previousMods(item);
+ const removed=(m.removed||[]).map(x=>x.label),sub=(m.extras||[]).filter(x=>x.isReplacement),added=(m.extras||[]).filter(x=>!x.isReplacement);
+ return [removed.length?'SIN: '+removed.join(', '):'',...sub.map(x=>x.label),added.length?'EXTRA: '+added.map(x=>x.label).join(', '):''].filter(Boolean).join(' · ');
+};
+// Existing button label was modified by three separate render wrappers.
+const previousOrderRender=window.renderPOSOrder;
+if(typeof previousOrderRender==='function')window.renderPOSOrder=function(...args){const out=previousOrderRender.apply(this,args);const send=$('posOrderContent')?.querySelector('button[onclick*="sendCurrentPOSOrderToKDS"]');if(send){send.textContent='Enviar pedido';send.title='Distribuye automáticamente los productos a su estación';}
+ return out;};
+// Move exception audit off the POS into administration, preserving its ID and events.
+function moveAudit(){const page=$('commandas');if(!page)return;const card=[...page.querySelectorAll('.card')].find(x=>x.querySelector('h2')?.textContent.trim()==='Autorizaciones de excepción');const dst=$('settings');if(!card||!dst)return;
+ let section=$('kucheV303AuditSection');if(!section){section=document.createElement('section');section.id='kucheV303AuditSection';section.className='admin-sensitive';section.style.marginTop='20px';section.innerHTML='<div class="settings-note"><strong>Seguridad y auditoría.</strong> Autorizaciones de excepción para comandas, PIN y dispositivos compartidos. Disponible solo para administración.</div>';dst.appendChild(section);}section.appendChild(card);
+}
+// Archive exactly one item, no name-wide deletion. Keep historical movements and recipes.
+const uuid=x=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(x||''));
+const normalize= v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+let deleting=false;
+async function safeArchive(id){
+ if(deleting)return;if(!ownAdmin()){alert('Solo administración puede eliminar materias primas.');return;}
+ const item=inventory.find(x=>String(x.id)===String(id));if(!item){alert('No se encontró esa materia prima.');return;}
+ const linked=(recipes||[]).filter(r=>(r.ingredients||[]).some(i=>String(i.productId)===String(id)));
+ if(linked.length){alert('No se puede archivar «'+item.name+'» porque está vinculada a '+linked.length+' receta(s): '+linked.slice(0,5).map(x=>x.name).join(', ')+'. Primero reasigna ese ingrediente en las fichas técnicas, para no dañar la producción ni los costos.');return;}
+ const linkedExtras=(typeof kucheV172GlobalExtras!=='undefined'?kucheV172GlobalExtras:[]).filter(x=>String(x.productId)===String(id));
+ if(linkedExtras.length){alert('Esta materia prima está configurada como extra. Elimina o reasigna primero sus extras desde Recetas → Extras.');return;}
+ if(Math.abs(Number(item.quantity)||0)>1e-9){alert('La materia prima conserva '+item.quantity+' '+(item.unit||'')+' en inventario. Registra una transferencia o ajuste autorizado hasta llevar el saldo a cero antes de archivarla; KÜCHE no destruirá stock automáticamente.');return;}
+ if(!confirm('¿Archivar únicamente «'+item.name+'» (ID '+item.id+')? Se ocultará del catálogo, pero sus compras, movimientos y trazabilidad permanecerán en el historial.'))return;
+ deleting=true;
+ try{
+   if(typeof kucheCloud!=='undefined'&&kucheCloud&&typeof cloudOrganization!=='undefined'&&cloudOrganization?.id){
+     let target=item.cloudId;
+     if(!uuid(target)){
+       const {data,error}=await kucheCloud.from('inventory_items').select('id,name,unit,category,active').eq('organization_id',cloudOrganization.id).eq('name',item.name).eq('active',true);
+       if(error)throw error;
+       const hits=(data||[]).filter(x=>String(x.unit)===String(item.unit)&&String(x.category||'')===String(item.category||''));
+       if(hits.length!==1)throw Error('No hay un registro único identificable en Supabase ('+hits.length+' coincidencias). No se archivó nada. Revisa los duplicados y vincula el ID correcto.');
+       target=hits[0].id;
+     }
+     const {data,error}=await kucheCloud.from('inventory_items').update({active:false}).eq('organization_id',cloudOrganization.id).eq('id',target).select('id,active');
+     if(error)throw error;
+     if(!data||data.length!==1||data[0].active!==false)throw Error('Supabase no confirmó la desactivación exacta. Se conserva la ficha local.');
+   }
+   inventory=inventory.filter(x=>String(x.id)!==String(id));
+   saveInventory();if(typeof renderInventory==='function')renderInventory();
+   if(typeof kucheV171RenderIngredients==='function')kucheV171RenderIngredients();
+   for(const fn of ['loadMovementProducts','renderRecipes','updateDashboard','renderInventoryAreas','renderPOS']){if(typeof window[fn]==='function')window[fn]();}
+   if(typeof kucheV302RenderCatalog==='function')kucheV302RenderCatalog();
+   alert('Se archivó el producto seleccionado. Sus registros históricos se conservaron.');
+ }catch(e){console.error('Archivo de materia prima',e);alert('No se pudo archivar: '+String(e.message||e));}
+ finally{deleting=false;}
+}
+window.deleteProduct=safeArchive;
+window.kucheV303DeleteProduct=safeArchive;
+// Click handlers on the card and duplicate inspector (does not bypass archive validation).
+document.addEventListener('click',event=>{const b=event.target.closest('[data-v303-delete]');if(b){event.preventDefault();event.stopPropagation();void safeArchive(b.dataset.v303Delete);}},true);
+function init(){moveAudit();installExtraScope();}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+window.KucheV303={safeArchive,drink,isProtein,installExtraScope,moveAudit};
 })();
 </script>
