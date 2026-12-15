@@ -1205,7 +1205,7 @@ button[onclick*="oilquality"],.nav-item[onclick*="oilquality"],#oilquality{displ
 <div class="nav-title">6 · Costos y análisis</div>
 <button class="nav-item admin-sensitive" onclick="showPage('expenses',this)"><span>Gastos extraordinarios</span></button>
 <button class="nav-item admin-sensitive" onclick="showPage('cid',this)"><span>Cálculo de CID</span></button>
-<button class="nav-item" onclick="showPage('tips',this)"><span>Propinas por turno</span></button>
+<button class="nav-item" onclick="showPage('tips',this)"><span>Propinas por asistencia</span></button>
 <button class="nav-item admin-only" onclick="showPage('menuengineering',this)"><span>Ingeniería de menú</span></button>
 <button class="nav-item admin-only" onclick="showPage('simulator',this)"><span>Simulador de escenarios</span></button>
 <button class="nav-item" onclick="showPage('assistant',this)"><span>Asistente IA</span></button>
@@ -3408,12 +3408,12 @@ Cerrar
 
 <!-- PROPINAS -->
 <section id="tips" class="page">
-  <div class="page-header"><div><h1>Propinas por turno</h1><p>Distribución automática entre las personas que efectivamente estuvieron presentes en cada turno.</p></div><button class="secondary-button" onclick="renderTips()">Actualizar</button></div>
+  <div class="page-header"><div><h1>Propinas por asistencia real</h1><p>Distribución según las marcaciones efectivas de entrada y salida y la hora en que se cobró cada cuenta, incluyendo tiempo adicional trabajado.</p></div><button class="secondary-button" onclick="renderTips()">Actualizar</button></div>
   <div class="integral-panel">
-    <div class="module-grid"><div class="field"><label>Fecha</label><input id="tipDate" type="date" onchange="renderTips()"></div><div class="field"><label>Método de reparto</label><select id="tipDistributionMode" onchange="renderTips()"><option value="equal">Partes iguales</option><option value="hours">Según horas trabajadas</option><option value="points">Según puntos por cargo</option></select></div></div>
+    <div class="module-grid"><div class="field"><label>Fecha</label><input id="tipDate" type="date" onchange="renderTips()"></div><div class="field"><label>Método de reparto</label><select id="tipDistributionMode" onchange="renderTips()"><option value="equal">Partes iguales entre presentes al cobrar</option><option value="hours">Según tiempo de atención de cada cuenta</option><option value="points">Puntos por cargo entre presentes al cobrar</option></select></div></div>
   </div>
   <div id="tipShiftCards" class="integral-two"></div>
-  <div class="integral-panel"><h2>Configuración de turnos</h2><div class="sub">El turno de una propina se determina por la hora en que se abrió la comanda.</div><div id="tipShiftSettings"></div></div>
+  <div class="integral-panel"><h2>Horario real de asistencia</h2><div class="sub">El turno programado es solo referencial. La elegibilidad se determina con asistencia efectiva y la hora de cobro, no la apertura de la comanda.</div><div id="tipShiftSettings"></div></div>
 </section>
 
 <!-- CLUB DE CLIENTES -->
@@ -12657,8 +12657,8 @@ async function loadIntegralCloudData(){
  if(guides)recipeGuidesCloud=guides;
  if(batches)preparedBatches=batches.map(x=>({cloudId:x.id,recipeId:x.source_recipe_local_id||x.recipe_id,recipeName:x.recipe_name,lot:x.lot_code,producedQty:Number(x.produced_qty),remainingQty:Number(x.remaining_qty),unit:x.unit,productionDate:x.production_date,expiryDate:x.expiry_date,storageMethod:x.storage_method,responsible:x.responsible_name,status:x.status,costPerUnit:Number(x.cost_per_unit||0)}));
  if(tipCfg?.length)tipShiftSettings=tipCfg.map(x=>({cloudId:x.id,key:x.shift_key,name:x.name,start:String(x.start_time).slice(0,5),end:String(x.end_time).slice(0,5),active:x.active}));
- if(tipDist)tipDistributions=tipDist;
- if(tipAll)tipAllocations=tipAll;
+ if(tipDist)tipDistributions=[...tipDistributions.filter(x=>x.shiftKey===TIP_ATTENDANCE_GROUP),...tipDist];
+ if(tipAll)tipAllocations=[...tipAllocations.filter(x=>x.shiftKey===TIP_ATTENDANCE_GROUP),...tipAll];
  if(clubCfg?.length){const x=clubCfg[0];loyaltySettings={...loyaltySettings,clubName:x.club_name,pointsName:x.points_name,spendAmount:Number(x.spend_amount),pointsPerSpend:Number(x.points_per_spend),roundingMode:x.rounding_mode,birthdayDiscountPct:Number(x.birthday_reward_discount_pct||30),birthdayWindowDays:Number(x.birthday_window_days||0)};}
  if(customers)clubCustomers=customers.map(x=>({cloudId:x.id,id:x.id,name:x.full_name,rut:x.rut||"",birthDate:x.birth_date||"",email:x.email||"",phone:x.phone||"",consent:x.consent_communications,points:Number(x.points_balance||0),earned:Number(x.points_earned_total||0),redeemed:Number(x.points_redeemed_total||0),purchaseTotal:Number(x.purchase_total||0),lastVisit:x.last_visit_at,joinedAt:x.joined_at,active:x.active}));
  if(rewards)loyaltyRewards=rewards.map(x=>({cloudId:x.id,id:x.id,name:x.name,description:x.description||"",points:Number(x.points_cost),birthdayPoints:x.birthday_points_cost===null?null:Number(x.birthday_points_cost),active:x.active}));
@@ -12786,30 +12786,189 @@ function consumePreparedRequirements(map){
  saveIntegralData();
 }
 
-/* ---------- Propinas ---------- */
+/* ---------- Propinas V30.6: asistencia REAL, no horario programado ---------- */
 function shiftForDateTime(dateTime){
- const d=new Date(dateTime),m=d.getHours()*60+d.getMinutes();for(const s of tipShiftSettings.filter(x=>x.active!==false)){const a=timeToMinutes(s.start),b=timeToMinutes(s.end);if(b>=a?m>=a&&m<b:m>=a||m<b)return s;}return tipShiftSettings.find(x=>x.active!==false)||{key:"sin_turno",name:"Sin turno"};
+ const d=new Date(dateTime),m=d.getHours()*60+d.getMinutes();
+ for(const s of tipShiftSettings.filter(x=>x.active!==false)){
+  const a=timeToMinutes(s.start),b=timeToMinutes(s.end);
+  if(b>=a?m>=a&&m<b:m>=a||m<b)return s;
+ }
+ return tipShiftSettings.find(x=>x.active!==false)||{key:'sin_turno',name:'Sin turno'};
 }
-function attendanceOverlapsShift(rec,shift){
- if(rec.status!=="presente"||!rec.start||!rec.end)return false;let rs=timeToMinutes(rec.start),re=timeToMinutes(rec.end),ss=timeToMinutes(shift.start),se=timeToMinutes(shift.end);if(re<rs)re+=1440;if(se<ss)se+=1440;return Math.max(rs,ss)<Math.min(re,se);
+function roleTipWeight(role){const r=normalizeRole(role);return r.includes('administrador')||r.includes('jefe')?1.5:1;}
+const TIP_ATTENDANCE_GROUP='asistencia';
+const tipDayCache=new Map();
+let tipReportSerial=0;
+function tipLocalDay(when){
+ const d=new Date(when);return Number.isFinite(d.getTime())?getLocalDateString(d):'';
 }
-function workedHoursInShift(rec,shift){if(!attendanceOverlapsShift(rec,shift))return 0;let rs=timeToMinutes(rec.start),re=timeToMinutes(rec.end),ss=timeToMinutes(shift.start),se=timeToMinutes(shift.end);if(re<rs)re+=1440;if(se<ss)se+=1440;return Math.max(0,Math.min(re,se)-Math.max(rs,ss))/60;}
-function roleTipWeight(role){const r=normalizeRole(role);if(r.includes("administrador")||r.includes("jefe"))return 1.5;return 1;}
-function getTipDistribution(date,shift,mode){
- const orders=posOrders.filter(o=>o.status==="paid"&&dateOnlyISO(o.openedAt)===date&&(o.tipShiftKey||shiftForDateTime(o.openedAt).key)===shift.key);const total=orders.reduce((s,o)=>s+Number(o.tip||0),0);const recs=attendance.filter(a=>a.date===date&&attendanceOverlapsShift(a,shift));const people=recs.map(a=>({staffId:a.staffId,name:a.staffName,role:a.role,hours:workedHoursInShift(a,shift),weight:roleTipWeight(a.role)}));let denom=0;if(mode==="hours")denom=people.reduce((s,p)=>s+p.hours,0);else if(mode==="points")denom=people.reduce((s,p)=>s+p.weight,0);else denom=people.length;const allocations=people.map(p=>({ ...p, amount:denom?total*(mode==="hours"?p.hours:mode==="points"?p.weight:1)/denom:0 }));return {orders,total,allocations};
+function tipAt(date,time){
+ if(!date||!time)return null;
+ const d=new Date(`${date}T${String(time).slice(0,5)}:00`);
+ return Number.isFinite(d.getTime())?d.getTime():null;
 }
-function renderTips(){
- const date=document.getElementById("tipDate")?.value||getToday(),mode=document.getElementById("tipDistributionMode")?.value||"equal";if(document.getElementById("tipDate")&&!tipDate.value)tipDate.value=date;const cards=document.getElementById("tipShiftCards");if(!cards)return;cards.innerHTML=tipShiftSettings.filter(s=>s.active!==false).map(s=>{const d=getTipDistribution(date,s,mode),paid=tipAllocations.filter(a=>a.date===date&&a.shiftKey===s.key&&a.paymentStatus==="paid").reduce((x,a)=>x+Number(a.amount||0),0);return `<div class="integral-panel"><h2>${escapeHTML(s.name)}</h2><div class="sub">${s.start}–${s.end} · ${d.orders.length} comanda(s)</div><div class="integral-grid" style="grid-template-columns:repeat(3,1fr)"><div class="integral-stat"><span>Propinas</span><strong>$${formatMoney(d.total)}</strong></div><div class="integral-stat"><span>Pagadas</span><strong>$${formatMoney(paid)}</strong></div><div class="integral-stat"><span>Pendientes</span><strong>$${formatMoney(Math.max(0,d.total-paid))}</strong></div></div><div>${d.allocations.map(a=>{const saved=tipAllocations.find(x=>x.date===date&&x.shiftKey===s.key&&String(x.staffId)===String(a.staffId)),isPaid=saved?.paymentStatus==="paid";return `<div class="mini-row ${isPaid?"paid-row":""}"><span>${escapeHTML(a.name)} · ${escapeHTML(a.role||"")}</span><span><strong>$${formatMoney(saved?.amount??a.amount)}</strong> · ${isPaid?"Pagada":"Pendiente"} ${!isPaid?`<button class="secondary-button" style="margin-left:6px" onclick="markTipPaid('${s.key}','${a.staffId}','efectivo')">Pagar efectivo</button><button class="secondary-button" onclick="markTipPaid('${s.key}','${a.staffId}','transferencia')">Transferencia</button>`:""}</span></div>`}).join("")||'<div class="category">No hay personas con asistencia registrada en este turno.</div>'}</div><button class="primary-button" style="margin-top:12px" onclick="confirmTipDistribution('${s.key}')">Confirmar reparto</button></div>`}).join("");renderTipSettings();
+function tipSession(rec){
+ if(!rec||rec.status!=='presente')return null;
+ let a=rec.clockInAt?Date.parse(rec.clockInAt):NaN;
+ if(!Number.isFinite(a))a=tipAt(rec.date,rec.start);
+ if(!Number.isFinite(a))return null;
+ let b=rec.clockOutAt?Date.parse(rec.clockOutAt):NaN;
+ if(!Number.isFinite(b))b=tipAt(rec.date,rec.end);
+ if(!Number.isFinite(b)){
+  // Solo considerar asistencia abierta si efectivamente hay una marcación de entrada.
+  if(!rec.clockInAt)return null;
+  b=Date.now();
+ }
+ if(b<a&&b+86400000>a)b+=86400000; // jornadas que cruzan medianoche
+ if(!Number.isFinite(b)||b<=a)return null;
+ const raw=String(rec.cloudStaffId||rec.staffId||'').trim();if(!raw)return null;
+ const person=(typeof staff!=='undefined'?staff:[]).find(w=>String(w.cloudStaffId||'')===raw||String(w.id)===raw);
+ const id=String(person?.id||rec.staffId||rec.cloudStaffId);
+ return {start:a,end:b,staffId:id,name:person?.name||rec.staffName||'Trabajador',role:person?.role||rec.role||'',open:!rec.end&&!rec.clockOutAt};
 }
-function confirmTipDistribution(shiftKey){
- const date=tipDate.value||getToday(),mode=tipDistributionMode.value,shift=tipShiftSettings.find(s=>s.key===shiftKey),d=getTipDistribution(date,shift,mode);tipAllocations=tipAllocations.filter(x=>!(x.date===date&&x.shiftKey===shiftKey));d.allocations.forEach(a=>tipAllocations.push({id:Date.now()+Math.random(),date,shiftKey,shiftName:shift.name,staffId:a.staffId,staffName:a.name,role:a.role,amount:Math.round(a.amount),hours:a.hours,paymentStatus:"pending",createdAt:new Date().toISOString()}));tipDistributions=tipDistributions.filter(x=>!(x.date===date&&x.shiftKey===shiftKey));tipDistributions.push({id:Date.now(),date,shiftKey,shiftName:shift.name,totalTip:d.total,mode,status:"confirmed"});saveIntegralData();renderTips();
+function tipAllSessions(date){
+ const dateStart=new Date(date+'T00:00:00').getTime(),dateEnd=new Date(date+'T00:00:00');dateEnd.setDate(dateEnd.getDate()+1);
+ const max=dateEnd.getTime();
+ // Se incluye el día anterior por turnos que atraviesan medianoche.
+ return (attendance||[]).map(tipSession).filter(s=>s&&s.start<max&&s.end>dateStart);
 }
-function markTipPaid(shiftKey,staffId,method){
- const date=tipDate.value||getToday();let a=tipAllocations.find(x=>x.date===date&&x.shiftKey===shiftKey&&String(x.staffId)===String(staffId));if(!a){confirmTipDistribution(shiftKey);a=tipAllocations.find(x=>x.date===date&&x.shiftKey===shiftKey&&String(x.staffId)===String(staffId));}if(!a)return;a.paymentStatus="paid";a.paymentMethod=method;a.paidAt=new Date().toISOString();if(method==="efectivo"){const reg=getActiveCashRegister();if(reg)cashMovements.unshift({id:Date.now(),registerId:reg.id,type:"retiro",amount:Number(a.amount||0),reason:`Pago propina · ${a.staffName} · ${a.shiftName}`,workerName:integralUserName(),createdAt:new Date().toISOString()});saveCashMovements();}saveIntegralData();renderTips();renderCash();
+function tipAttendanceLabel(staffId,date){
+ const person=tipAllSessions(date).filter(s=>String(s.staffId)===String(staffId)).sort((a,b)=>a.start-b.start);
+ if(!person.length)return 'Asistencia no disponible';
+ const fmt=t=>new Date(t).toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'});
+ return person.map(s=>`${fmt(s.start)}–${s.open?'en curso':fmt(s.end)}`).join(' · ');
 }
-function renderTipSettings(){const box=document.getElementById("tipShiftSettings");if(!box)return;box.innerHTML=tipShiftSettings.map((s,i)=>`<div class="count-line"><input value="${escapeHTML(s.name)}" onchange="updateTipShift(${i},'name',this.value)"><input type="time" value="${s.start}" onchange="updateTipShift(${i},'start',this.value)"><input type="time" value="${s.end}" onchange="updateTipShift(${i},'end',this.value)"></div>`).join("");}
-function updateTipShift(index,key,value){tipShiftSettings[index][key]=value;saveIntegralData();renderTips();}
-
+function tipEligible(s,order,mode){
+ const paid=Date.parse(order.closedAt);if(!Number.isFinite(paid))return 0;
+ if(mode==='hours'){
+  const opened=Date.parse(order.openedAt);const from=Number.isFinite(opened)&&opened<paid?opened:paid-60000;
+  return Math.max(0,Math.min(s.end,paid)-Math.max(s.start,from))/60000;
+ }
+ return s.start<=paid&&paid<s.end?1:0;
+}
+function tipDailyCalculation(date,mode){
+ const orders=(posOrders||[]).filter(o=>o.status==='paid'&&Number(o.tip)>0&&tipLocalDay(o.closedAt||o.paidAt||o.openedAt)===date);
+ const sessions=tipAllSessions(date),totals=new Map();let missingTime=0;const unassigned=[];const detail=[];
+ for(const order of orders){
+  const amount=Math.round(Number(order.tip)||0);
+  if(!order.closedAt){missingTime++;unassigned.push({id:order.id,amount,reason:'Falta hora de cobro'});continue;}
+  const grouped=new Map();
+  for(const s of sessions){const presence=tipEligible(s,order,mode);if(presence<=0)continue;
+   const k=String(s.staffId),v=grouped.get(k)||{...s,hours:0,points:0};
+   // No duplicar personas con dos marcaciones en la misma jornada.
+   v.hours+=mode==='hours'?presence:0;
+   v.points=mode==='hours'?v.hours:(mode==='points'?roleTipWeight(v.role):1);
+   grouped.set(k,v);
+  }
+  const people=[...grouped.values()];const sum=people.reduce((s,p)=>s+p.points,0);
+  if(!sum){unassigned.push({id:order.id,amount,reason:'Sin asistencia confirmada al momento del cobro'});continue;}
+  // Asignar los pesos enteros y repartir los pesos sobrantes por residuo mayor.
+  const shares=people.map(p=>({p,raw:amount*p.points/sum}));
+  shares.forEach(s=>s.part=Math.floor(s.raw));let remaining=amount-shares.reduce((s,x)=>s+x.part,0);
+  shares.sort((a,b)=>(b.raw-b.part)-(a.raw-a.part)||String(a.p.staffId).localeCompare(String(b.p.staffId)));
+  for(let i=0;i<remaining;i++)shares[i%shares.length].part++;
+  for(const share of shares){const k=String(share.p.staffId);const prev=totals.get(k)||{staffId:share.p.staffId,name:share.p.name,role:share.p.role,hours:0,amount:0,orders:0};
+   prev.amount+=share.part;prev.orders++;prev.hours+=share.p.hours/60;totals.set(k,prev);
+  }
+  detail.push({orderId:String(order.id),paidAt:order.closedAt,tip:amount,people:shares.map(x=>({staffId:x.p.staffId,amount:x.part}))});
+ }
+ const allocations=[...totals.values()].sort((a,b)=>a.name.localeCompare(b.name));
+ return {date,mode,orders,total:orders.reduce((s,o)=>s+Math.round(Number(o.tip)||0),0),allocated:allocations.reduce((s,p)=>s+p.amount,0),unassigned,missingTime,allocations,detail};
+}
+function tipCloudEnabled(){return !!(typeof kucheCloud!=='undefined'&&kucheCloud&&typeof cloudOrganization!=='undefined'&&cloudOrganization?.id&&currentSession?.cloud);}
+async function tipFetchDay(date){
+ if(!tipCloudEnabled())throw Error('Conéctate a KÜCHE Cloud para confirmar y pagar propinas.');
+ const {data,error}=await kucheCloud.from('kuche_v30_records').select('version,payload').eq('organization_id',cloudOrganization.id).eq('kind','config').eq('object_key','tip_attendance_'+date).maybeSingle();
+ if(error)throw error;const row={version:Number(data?.version||0),payload:data?.payload||null};tipDayCache.set(date,row);return row;
+}
+async function tipWriteDay(date,payload,version){
+ const {error}=await kucheCloud.rpc('kuche_v30_put',{p_org:cloudOrganization.id,p_kind:'config',p_key:'tip_attendance_'+date,p_payload:payload,p_expected_version:version});
+ if(error)throw error;
+ return tipFetchDay(date);
+}
+function tipOldRecords(date){return (tipAllocations||[]).filter(a=>a.date===date&&a.shiftKey!==TIP_ATTENDANCE_GROUP).length>0;}
+function tipDateAndMode(){const date=document.getElementById('tipDate')?.value||getToday(),mode=document.getElementById('tipDistributionMode')?.value||'equal';return {date,mode};}
+function tipApplyStored(date,record){
+ const rows=(record?.allocations||[]).map(a=>({...a,date,shiftKey:TIP_ATTENDANCE_GROUP,shiftName:'Asistencia real'}));
+ tipAllocations=tipAllocations.filter(a=>!(a.date===date&&a.shiftKey===TIP_ATTENDANCE_GROUP)).concat(rows);
+ tipDistributions=tipDistributions.filter(a=>!(a.date===date&&a.shiftKey===TIP_ATTENDANCE_GROUP));
+ if(record)tipDistributions.push({date,shiftKey:TIP_ATTENDANCE_GROUP,shiftName:'Asistencia real',totalTip:record.total,mode:record.mode,status:'confirmed',confirmedAt:record.confirmedAt});
+ saveIntegralData();
+}
+async function renderTips(){
+ const serial=++tipReportSerial,{date,mode}=tipDateAndMode(),root=document.getElementById('tipShiftCards');
+ if(!root)return;
+ if(document.getElementById('tipDate')&&!tipDate.value)tipDate.value=date;
+ root.innerHTML='<div class="integral-panel">Comprobando asistencia real y propinas del día…</div>';
+ let cloud=null,error='';
+ try{
+  if(!tipCloudEnabled())throw Error('Sin conexión: solo se permite revisar, no confirmar ni pagar.');
+  if(typeof ops3LoadCloudAttendance==='function')await ops3LoadCloudAttendance();
+  cloud=await tipFetchDay(date);
+  if(serial!==tipReportSerial)return;
+  tipApplyStored(date,cloud.payload);
+ }catch(e){error=e.message||String(e);if(serial!==tipReportSerial)return;}
+ const d=tipDailyCalculation(date,mode),saved=cloud?.payload||null,people=saved?.allocations||d.allocations;
+ const paid=(saved?.allocations||[]).filter(x=>x.paymentStatus==='paid').reduce((s,x)=>s+Number(x.amount||0),0);
+ const legacy=tipOldRecords(date),hasPaid=(saved?.allocations||[]).some(x=>x.paymentStatus==='paid');
+ const invalid=!saved&&(legacy||d.unassigned.length>0||!d.orders.length||!!error);
+ const warning=error|| (legacy?'Existe un reparto anterior por turnos: revisa su liquidación antes de crear otro.':d.unassigned.length?`${d.unassigned.length} propina(s) sin respaldo de asistencia u hora de cobro; corrige antes de confirmar.`:'');
+ root.innerHTML=`<div class="integral-panel"><h2>Reparto según asistencia real</h2>
+ <div class="sub">Se consideran las horas de entrada y salida registradas, incluso después de terminar el turno programado. La fecha de la propina corresponde a la hora de COBRO.</div>
+ <div class="integral-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div class="integral-stat"><span>Propinas del día</span><strong>$${formatMoney(d.total)}</strong></div><div class="integral-stat"><span>Distribuidas</span><strong>$${formatMoney(saved?.total??d.allocated)}</strong></div><div class="integral-stat"><span>Pagadas</span><strong>$${formatMoney(paid)}</strong></div></div>
+ ${warning?`<div class="attendance-policy-card warn">${escapeHTML(warning)}</div>`:''}
+ ${saved?`<div class="attendance-policy-card">Reparto confirmado el ${escapeHTML(new Date(saved.confirmedAt).toLocaleString('es-CL'))}. Los importes se conservan como registro de liquidación.${hasPaid?' Ya hay pagos registrados; no se pueden recalcular automáticamente.':''}</div>`:'<div class="category">Vista preliminar. Confirma el reparto después de revisar las asistencias.</div>'}
+ <div>${people.map(a=>`<div class="mini-row"><span><strong>${escapeHTML(a.name||a.staffName||'Trabajador')}</strong> · ${escapeHTML(a.role||'')} · ${escapeHTML(tipAttendanceLabel(a.staffId,date))} · ${Number(a.orders||0)} cuenta(s)</span><span><strong>$${formatMoney(Number(a.amount||0))}</strong> ${saved?(a.paymentStatus==='paid'?'· Pagada':`· Pendiente <button class="secondary-button" onclick="markTipPaid('${TIP_ATTENDANCE_GROUP}','${String(a.staffId).replace(/'/g,'')}','efectivo')">Pagar efectivo</button><button class="secondary-button" onclick="markTipPaid('${TIP_ATTENDANCE_GROUP}','${String(a.staffId).replace(/'/g,'')}','transferencia')">Transferencia</button>`):'· Estimado'}</span></div>`).join('')||'<div class="category">Sin propinas asignables con asistencias confirmadas.</div>'}</div>
+ ${!saved?`<button class="primary-button" style="margin-top:14px" onclick="confirmTipDistribution('${TIP_ATTENDANCE_GROUP}')" ${invalid?'disabled':''}>Confirmar reparto por asistencia</button>`:(!hasPaid?`<button class="secondary-button" style="margin-top:14px" onclick="confirmTipDistribution('${TIP_ATTENDANCE_GROUP}')" ${legacy||!!error||d.unassigned.length?'disabled':''}>Recalcular reparto sin pagos</button>`:'')}
+ <div class="category" style="margin-top:10px">${d.orders.length} cuentas pagadas con propina · ${d.unassigned.length} sin cobertura. El turno programado no limita la participación.</div></div>`;
+ const settings=document.getElementById('tipShiftSettings');if(settings)settings.innerHTML='<div class="category">Los horarios programados no se usan para repartir propinas. Se utilizan exclusivamente las marcaciones reales de asistencia y las horas de cobro.</div>';
+}
+async function confirmTipDistribution(shiftKey){
+ if(shiftKey!==TIP_ATTENDANCE_GROUP)return;
+ if(!['admin','manager'].includes(currentSession?.accessRole||currentSession?.role||'')){alert('Solo administración puede confirmar el reparto.');return;}
+ const {date,mode}=tipDateAndMode();
+ try{
+  if(typeof ops3LoadCloudAttendance==='function')await ops3LoadCloudAttendance();
+  const latest=await tipFetchDay(date),saved=latest.payload;
+  if(tipOldRecords(date))throw Error('Ya existe un reparto antiguo por turno. Revísalo antes de generar otro.');
+  if(saved?.allocations?.some(x=>x.paymentStatus==='paid'))throw Error('Ya existen propinas pagadas; no se permite recalcular sus importes.');
+  const d=tipDailyCalculation(date,mode);
+  if(!d.orders.length||!d.total)throw Error('No hay propinas pagadas este día.');
+  if(d.unassigned.length||d.allocated!==d.total)throw Error('Hay propinas sin asistencia confirmada o sin hora de cobro. Corrige antes de confirmar.');
+  const time=new Date().toISOString();
+  const payload={schema:'attendance-tips-v1',date,mode,total:d.total,orderIds:d.detail.map(x=>x.orderId),detail:d.detail,
+   allocations:d.allocations.map(a=>({...a,paymentStatus:'pending',amount:Math.round(a.amount)})),confirmedAt:time,confirmedBy:integralUserName()};
+  await tipWriteDay(date,payload,latest.version);await renderTips();
+ }catch(e){alert('No se pudo confirmar el reparto: '+(e.message||e));await renderTips();}
+}
+async function markTipPaid(shiftKey,staffId,method){
+ if(shiftKey!==TIP_ATTENDANCE_GROUP)return;
+ if(!['admin','manager'].includes(currentSession?.accessRole||currentSession?.role||'')){alert('Solo administración puede registrar pagos de propinas.');return;}
+ const {date}=tipDateAndMode();
+ try{
+  const latest=await tipFetchDay(date),saved=latest.payload;
+  if(!saved)throw Error('Confirma primero el reparto por asistencia.');
+  const a=(saved.allocations||[]).find(x=>String(x.staffId)===String(staffId));
+  if(!a)throw Error('Trabajador no incluido en el reparto confirmado.');
+  if(a.paymentStatus==='paid')throw Error('Esta propina ya fue pagada.');
+  let reg=null;
+  if(method==='efectivo'){reg=getActiveCashRegister();if(!reg)throw Error('Para pagar en efectivo debes tener caja abierta.');}
+  if(!confirm(`¿Registrar pago de $${formatMoney(a.amount)} a ${a.name} mediante ${method}?`))return;
+  const updated=JSON.parse(JSON.stringify(saved)),entry=updated.allocations.find(x=>String(x.staffId)===String(staffId));
+  entry.paymentStatus='paid';entry.paymentMethod=method;entry.paidAt=new Date().toISOString();entry.paidBy=integralUserName();
+  // Control optimista en Supabase: solo una operación puede marcar este pago.
+  await tipWriteDay(date,updated,latest.version);
+  if(method==='efectivo'&&reg){
+   const ref='tip-attendance:'+date+':'+String(staffId);
+   if(!cashMovements.some(m=>m.tipReference===ref)){
+    cashMovements.unshift({id:Date.now(),registerId:reg.id,type:'retiro',amount:Number(a.amount||0),reason:`Pago propina · ${a.name} · asistencia ${date}`,tipReference:ref,workerName:integralUserName(),createdAt:new Date().toISOString()});saveCashMovements();
+   }
+  }
+  await renderTips();renderCash();
+ }catch(e){alert('No se pudo registrar el pago: '+(e.message||e));await renderTips();}
+}
+function renderTipSettings(){const el=document.getElementById('tipShiftSettings');if(el)el.innerHTML='El reparto por asistencia utiliza la hora real de entrada, salida y cobro; no los turnos programados.';}
+function updateTipShift(){alert('Los horarios de turno ya no afectan al reparto de propinas.');}
 /* ---------- Club ---------- */
 function birthdayBenefit(customer,date=getToday()){const d=birthdayDistance(customer.birthDate);if(d===null)return false;return d<=Number(loyaltySettings.birthdayWindowDays||0);}
 function pointsForPurchase(amount,customer){
@@ -23693,7 +23852,7 @@ const stamp=r=>JSON.stringify(canonical(core(r)));
 function complete(r){return r?.id!=null&&!!r.name&&Number(r.yield)>0&&((Array.isArray(r.ingredients)&&r.ingredients.length>0&&r.ingredients.every(i=>i.productId!=null&&Number(i.quantity)>0&&(i.unit||i.recipeUnit)))||(Array.isArray(r.baseComponents)&&r.baseComponents.length>0&&r.baseComponents.every(b=>(b.recipeId??b.recipe_id)!=null&&Number(b.quantity)>0)));}
 function queue(r){if(!complete(r))throw Error('La receta necesita nombre, rendimiento e ingredientes o componentes completos.');const d=read(),id=String(r.id);delete d.deleted[id];d.pending[id]={kind:'save',recipe:clone(r),stamp:stamp(r),at:new Date().toISOString()};write(d);}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function panel(){const page=document.getElementById('recipes');if(!page)return;let p=document.getElementById('recipeSaveProtection');if(!p){p=document.createElement('div');p.id='recipeSaveProtection';p.style.cssText='padding:16px;margin:14px 0;border:1px solid #cbd9d2;border-radius:12px;background:#f1f6f2';page.prepend(p);}if(!can()){p.hidden=true;return;}p.hidden=false;let d;try{d=read();}catch(e){p.textContent=e.message;return;}p.innerHTML='<h3>Respaldo y guardado de recetas</h3><p>Una receta se confirma después de escribirla y volver a leerla desde la nube. Se conservan hasta 30 respaldos locales de versiones anteriores.</p><p>'+esc(readMessage)+'</p>'+(lastError?'<p style="color:#a33325">'+esc(lastError)+'</p>':'')+'<button type="button" id="recipeRetryProtected">'+(running?'Sincronizando…':'Reintentar pendientes')+'</button> <button type="button" id="recipeCheckProtected">Comprobar recetas en la nube</button> <button type="button" id="recipeExportProtected">Descargar respaldo de recetas y versiones</button><ul>'+recipes.map(r=>{const id=String(r.id),pending=d.pending[id],confirmed=d.confirmed[id],verified=confirmed?.stamp===stamp(r);return '<li><strong>'+esc(r.name)+'</strong>: '+(pending?'Pendiente de sincronizar':verified?'Guardada y verificada en la nube · '+esc(new Date(confirmed.at).toLocaleString('es-CL')):'Sin confirmación de la ficha actual')+'</li>';}).join('')+'</ul>';
+function panel(){const page=document.getElementById('recipes');if(!page)return;let p=document.getElementById('recipeSaveProtection');if(!p){p=document.createElement('div');p.id='recipeSaveProtection';p.style.cssText='padding:16px;margin:14px 0;border:1px solid #cbd9d2;border-radius:12px;background:#f1f6f2';page.prepend(p);}if(!can()){p.hidden=true;return;}p.hidden=false;let d;try{d=read();}catch(e){p.textContent=e.message;return;}p.innerHTML='<h3>Respaldo y guardado de recetas</h3><p>Una receta se confirma después de escribirla y volver a leerla desde la nube. Se conservan hasta 30 respaldos locales de versiones anteriores.</p><p>'+esc(readMessage)+'</p>'+(lastError?'<p style="color:#a33325">'+esc(lastError)+'</p>':'')+'<button type="button" id="recipeRetryProtected">'+(running?'Sincronizando…':'Reintentar pendientes')+'</button> <button type="button" id="recipeCheckProtected">Comprobar recetas en la nube</button> <button type="button" id="recipeExportProtected">Descargar respaldo de recetas y versiones</button><details id="recipeSyncDiagnostic" style="margin-top:12px"><summary>Diagnóstico de sincronización (administración)</summary><ul>'+recipes.map(r=>{const id=String(r.id),pending=d.pending[id],confirmed=d.confirmed[id],verified=confirmed?.stamp===stamp(r);return '<li><strong>'+esc(r.name)+'</strong>: '+(pending?'Pendiente de sincronizar':verified?'Guardada y verificada en la nube · '+esc(new Date(confirmed.at).toLocaleString('es-CL')):'Sin confirmación de la ficha actual')+'</li>';}).join('')+'</ul></details>';
 document.getElementById('recipeRetryProtected').onclick=()=>flush();document.getElementById('recipeCheckProtected').onclick=()=>loadCloud();document.getElementById('recipeExportProtected').onclick=()=>{const blob=new Blob([JSON.stringify({exportedAt:new Date().toISOString(),organizationId:org(),recipes,protection:read()},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='KUCHE_respaldo_recetas_'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};}
 async function getRows(organization){const all=[];for(let start=0;;start+=500){const {data,error}=await kucheCloud.from('recipe_guides').select('*').eq('organization_id',organization).order('id',{ascending:true}).range(start,start+499);if(error)throw error;all.push(...(data||[]));if(!data||data.length<500)return all;}}
 function fromCloud(r){return {...clone(r),id:r.source_local_id??r.id,cloudGuideId:r.id,recipeType:r.recipe_type==='mise'||/preparacion base|receta base/.test(norm(r.category))?'mise':r.recipe_type||'sale',yield:r.yield_qty,outputUnit:r.output_unit,baseComponents:r.base_components||[],storageMethod:r.storage_method,shelfLifeDays:r.shelf_life_days,crossAllergens:r.cross_contact_allergens||[],operationalNotes:r.notes,expectedYieldPct:r.expected_yield_pct,prepMinutes:r.prep_active_minutes,cookMinutes:r.cook_minutes,assemblyMinutes:r.assembly_minutes,serviceTargetMinutes:r.service_target_minutes};}
@@ -24373,7 +24532,7 @@ if(typeof previousMods==='function')window.opsFinalModifierText=function(item){c
 };
 // Existing button label was modified by three separate render wrappers.
 const previousOrderRender=window.renderPOSOrder;
-if(typeof previousOrderRender==='function')window.renderPOSOrder=function(...args){const out=previousOrderRender.apply(this,args);const send=$('posOrderContent')?.querySelector('button[onclick*="sendCurrentPOSOrderToKDS"]');if(send){send.textContent='Enviar pedido';send.title='Distribuye automáticamente los productos a su estación';}
+if(typeof previousOrderRender==='function')window.renderPOSOrder=function(...args){const out=previousOrderRender.apply(this,args);const send=$('posOrderContent')?.querySelector('button[onclick*="sendCurrentPOSOrderToKDS"]');if(send){send.textContent='Enviar comanda';send.title='Distribuye automáticamente los productos a su estación';}
  return out;};
 // Move exception audit off the POS into administration, preserving its ID and events.
 function moveAudit(){const page=$('commandas');if(!page)return;const card=[...page.querySelectorAll('.card')].find(x=>x.querySelector('h2')?.textContent.trim()==='Autorizaciones de excepción');const dst=$('settings');if(!card||!dst)return;
@@ -24533,18 +24692,28 @@ function install(){const p=page();if(!p||$('v304-shell'))return;
  <div id="v304-grid-wrap"><div id="v304-home-table-grid"></div></div>
  <div id="v304-detail-bar"><div class="v304-toolbar"><div><h1 id="v304-detail-title">Mesa</h1><p id="v304-detail-status"></p></div><button class="secondary-button" onclick="kucheV304.home()">← Todas las mesas</button></div>
  <div class="v304-row v304-order-type" style="margin:6px 0 10px"><label>Tipo de pedido <select id="v304-order-kind" onchange="kucheV304.setType(this.value)"><option value="">Seleccionar antes de enviar</option><option value="dine_in">Consumir en el local</option><option value="takeaway">Para llevar</option></select></label></div>
- <div class="v304-actions"><button class="primary-button" onclick="kucheV304.focusCatalog()">+ Agregar producto</button><button class="primary-button" id="v304-send-button" onclick="kucheV304.send()">Enviar pedido</button><button class="secondary-button" onclick="kucheV304.openDiscount()">Descuentos</button><button class="secondary-button" onclick="kucheV304.openSplit()">Dividir cuenta</button><button class="secondary-button" onclick="kucheV304.prebill()">Precuenta</button><button class="secondary-button" onclick="kucheV304.transfer()">Cambiar mesa</button><button class="primary-button" onclick="kucheV304.payment()">Cobrar cuenta / RUT</button><button class="secondary-button" onclick="kucheV304.shortcut('quick-tasks')">Tareas</button><button class="secondary-button" onclick="kucheV304.shortcut('quick-count')">Inventario</button><button class="secondary-button" onclick="kucheV304.shortcut('quick-waste')">Merma</button></div></div>
+ <div class="v304-actions"><button class="primary-button" onclick="kucheV304.focusCatalog()">+ Agregar producto</button><button class="primary-button" id="v304-send-button" onclick="kucheV304.send()">Enviar comanda</button><button class="secondary-button" onclick="kucheV304.openDiscount()">Descuentos</button><button class="secondary-button" onclick="kucheV304.openSplit()">Dividir cuenta</button><button class="secondary-button" onclick="kucheV304.prebill()">Precuenta</button><button class="secondary-button" onclick="kucheV304.transfer()">Cambiar mesa</button><button class="primary-button" onclick="kucheV304.payment()">Cobrar cuenta / RUT</button><button class="secondary-button" onclick="kucheV304.shortcut('quick-tasks')">Tareas</button><button class="secondary-button" onclick="kucheV304.shortcut('quick-count')">Inventario</button><button class="secondary-button" onclick="kucheV304.shortcut('quick-waste')">Merma</button></div></div>
  <section id="v304-discount-box" class="v304-feature" hidden><h3>Descuento antes de la precuenta</h3><div class="v304-row"><label>Tipo<select id="v304-discount-type"><option value="percent">Porcentaje (%)</option><option value="amount">Monto ($)</option></select></label><label>Valor<input id="v304-discount-value" type="number" min="0" step="1" value="0"></label><label>Aplicar a<select id="v304-discount-scope"><option value="eligible">Productos sin promoción</option><option value="full">Cuenta completa, si corresponde</option></select></label><button class="primary-button" onclick="kucheV304.applyDiscount()">Aplicar descuento</button><button class="secondary-button" onclick="kucheV304.clearDiscount()">Quitar descuento</button></div><p id="v304-discount-summary" class="v304-summary"></p><p class="v304-warning">Los descuentos manuales requieren autorización. No se aplican a promociones incompatibles y la cuenta solo se cobra desde el POS.</p></section>
  <section id="v304-split-box" class="v304-feature" hidden><h3>División de cuenta</h3><p class="v304-warning">División informativa para revisar e imprimir. No genera cobros ni tickets tributarios separados; el cobro real continúa en el POS con sus medios de pago.</p><div class="v304-row"><label>Dividir por<select id="v304-split-mode" onchange="kucheV304.splitMode(this.value)"><option value="people">Número de personas</option><option value="products">Productos</option><option value="amount">Montos personalizados</option></select></label><label>Número de cuentas<input id="v304-split-count" type="number" min="2" max="20" value="2" onchange="kucheV304.splitCount(this.value)"></label></div><div id="v304-split-inputs"></div><div id="v304-split-result"></div><div class="v304-actions"><button class="secondary-button" onclick="kucheV304.printSplit()">Imprimir divisiones</button><button class="secondary-button" onclick="kucheV304.closeSplit()">Cerrar</button></div></section>`;
  p.insertBefore(shell,p.firstChild);
  // El POS original conserva catálogo, comandas, KDS, pagos y persistencia.
  const existing=p.querySelector('#posTablesGrid')?.closest('.card');if(existing)existing.classList.add('v304-original-tables');
  p.classList.toggle('v304-home',true);p.classList.remove('v304-detail');
- const oldSend=p.querySelector('.pos-order-actions button[onclick*="sendCurrentPOSOrderToKDS"]');if(oldSend){oldSend.removeAttribute('onclick');oldSend.onclick=()=>window.kucheV304.send();oldSend.dataset.v304Send='1';oldSend.textContent='Enviar pedido';}
+ const oldSend=p.querySelector('.pos-order-actions button[onclick*="sendCurrentPOSOrderToKDS"]');if(oldSend){oldSend.removeAttribute('onclick');oldSend.onclick=()=>window.kucheV304.send();oldSend.dataset.v304Send='1';oldSend.textContent='Enviar comanda';}
 }
 function home(){stage='home';const p=page();if(!p)return;p.classList.add('v304-home');p.classList.remove('v304-detail');
  for(const id of ['v304-discount-box','v304-split-box','posPaymentPanel','productCustomizerPanel','promoCustomizerPanel','tableTransferPanel']){const el=$(id);if(!el)continue;if(el.classList.contains('form-panel'))el.classList.remove('open');if(id.startsWith('v304-'))el.hidden=true;}
  render();p.scrollIntoView({behavior:'auto',block:'start'});
+}
+function selectDeliveryOrder(id){
+ const order=orders().find(x=>x.status==='open'&&x.serviceType==='platform'&&String(x.id)===String(id));
+ if(!order)return alert('Pedido de plataforma no encontrado.');
+ stage='detail';page()?.classList.remove('v304-home');page()?.classList.add('v304-detail');
+ if(typeof window.kucheSelectPlatformOrder==='function')window.kucheSelectPlatformOrder(order.id);
+ else{activePOSOrderId=order.id;if(typeof renderPOS==='function')renderPOS();}
+ const live=active();
+ if(live&&live.serviceType==='platform'&&!live.fulfillmentType){live.fulfillmentType='takeaway';if(typeof savePOSOrders==='function')savePOSOrders();}
+ render();page()?.scrollIntoView({behavior:'auto',block:'start'});
 }
 function selectTable(id){const t=list().find(t=>String(t.id)===String(id));if(!t)return;
  if(typeof openPOSTable!=='function')return alert('No está disponible el módulo de mesas.');
@@ -24554,13 +24723,14 @@ function selectTable(id){const t=list().find(t=>String(t.id)===String(id));if(!t
 function render(){const p=page();if(!p||!$('v304-home-table-grid'))return;
  const ts=list();$('v304-home-table-grid').innerHTML=ts.length?ts.map(t=>{const s=statusOf(t),o=s.o,elapsed=o?.openedAt?Math.max(0,Math.round((Date.now()-Date.parse(o.openedAt))/60000)):0;
  return `<button type="button" class="v304-table ${s.cls}" onclick="kucheV304.selectTable('${esc(String(t.id))}')" aria-label="${esc(t.name)}: ${esc(s.name)}"><span class="v304-name">${esc(t.name)}</span><span class="v304-state">${esc(s.name)}</span><span class="v304-meta">${o?`${Number(o.people||1)} persona(s) · ${elapsed} min<br><strong>${money(total(o))}</strong>`:s.r?`${Number(s.r.people||0)} personas · ${esc(s.r.time||'')}`:`Capacidad: ${Number(t.capacity||0)||'—'} · Disponible`}</span></button>`}).join(''):'<div class="v304-feature">Todavía no hay mesas configuradas. <button class="primary-button" onclick="kucheV302OpenTables()">Crear la primera mesa</button></div>';
+ if(window.kucheV305?.renderUberTile)window.kucheV305.renderUberTile();
  const o=active();$('v304-detail-title').textContent=o?.tableName||'Selecciona una mesa';
  const f=$('v304-order-kind');if(f&&o){f.value=o.fulfillmentType||'';f.disabled=!!o.takeawayPackagingApplied;}
  $('v304-detail-status').textContent=o?`${o.people||1} persona(s) · ${o.items?.length||0} línea(s) · Total ${money(total(o))} · ${typeof rtOrderDisplayState==='function'?rtOrderDisplayState(o):'Abierta'}`:'';
  const drafts=o?(o.items||[]).filter(x=>!x.commercialOnly&&!x.sentAt):[];
  if(o?.v304SendUnverified)$('v304-detail-status').textContent+=' · ATENCIÓN: envío aún no confirmado';
- const send=$('v304-send-button');if(send){send.disabled=sendBusy||(!drafts.length&&!o?.v304SendUnverified);send.textContent=sendBusy?'Verificando…':o?.v304SendUnverified?'Verificar envío pendiente':drafts.length?`Enviar pedido (${drafts.length})`:'Todo enviado';}
- const legacy=p.querySelector('[data-v304-send]');if(legacy){legacy.disabled=sendBusy||(!drafts.length&&!o?.v304SendUnverified);legacy.textContent=sendBusy?'Verificando…':o?.v304SendUnverified?'Verificar envío pendiente':drafts.length?`Enviar pedido (${drafts.length})`:'Todo enviado';}
+ const send=$('v304-send-button');if(send){send.disabled=sendBusy||(!drafts.length&&!o?.v304SendUnverified);send.textContent=sendBusy?'Verificando…':o?.v304SendUnverified?'Verificar envío pendiente':drafts.length?`Enviar comanda (${drafts.length})`:'Todo enviado';}
+ const legacy=p.querySelector('[data-v304-send]');if(legacy){legacy.disabled=sendBusy||(!drafts.length&&!o?.v304SendUnverified);legacy.textContent=sendBusy?'Verificando…':o?.v304SendUnverified?'Verificar envío pendiente':drafts.length?`Enviar comanda (${drafts.length})`:'Todo enviado';}
  // Si no hay mesa seleccionada, nunca mostrar la pantalla operativa.
  if(stage==='detail'&&!o){stage='home';p.classList.remove('v304-detail');p.classList.add('v304-home');}
  if(!$('v304-discount-box')?.hidden)renderDiscount();
@@ -24679,7 +24849,7 @@ function printSplit(){let data;try{data=computeSplit();}catch(e){return alert(e.
  win.document.write('<!doctype html><html lang="es"><head><meta charset="utf-8"><title>División informativa</title><style>body{font:13px Arial,sans-serif;max-width:390px;margin:auto;padding:12px}h2{font-size:17px}@media print{section{page-break-after:always}}</style></head><body><p><strong>VISTA PREVIA — NO PAGADA. NO ES BOLETA TRIBUTARIA.</strong></p>'+sections+'</body></html>');win.document.close();win.focus();win.print();}
 function refresh(){if(typeof window.renderPOS==='function')window.renderPOS();else render();}
 function rewire(){const p=page();if(!p)return;
- const send=p.querySelector('.pos-order-actions [data-v304-send]');if(send){send.removeAttribute('onclick');send.onclick=()=>window.kucheV304.send();send.textContent='Enviar pedido';}
+ const send=p.querySelector('.pos-order-actions [data-v304-send]');if(send){send.removeAttribute('onclick');send.onclick=()=>window.kucheV304.send();send.textContent='Enviar comanda';}
 }
 function start(){install();if(!page())return;
  const prevRender=window.renderPOS;if(typeof prevRender==='function'&&!prevRender.__v304){const wrapper=function(...args){const r=prevRender.apply(this,args);rewire();render();return r;};wrapper.__v304=true;window.renderPOS=wrapper;}
@@ -24696,8 +24866,178 @@ function start(){install();if(!page())return;
  // Iniciar en la vista de mesas incluso después de recargar la página.
  if(page().classList.contains('active'))home();else{page().classList.add('v304-home');render();}
 }
-window.kucheV304={home,selectTable,refresh,render,setType,focusCatalog,shortcut,help,transfer,send,openDiscount,applyDiscount,clearDiscount,prebill,payment,openSplit,closeSplit,splitMode:setMode,splitCount:setCount,assign,amountChange,renderSplit,printSplit};
+window.kucheV304={home,selectTable,selectDeliveryOrder,refresh,render,setType,focusCatalog,shortcut,help,transfer,send,openDiscount,applyDiscount,clearDiscount,prebill,payment,openSplit,closeSplit,splitMode:setMode,splitCount:setCount,assign,amountChange,renderSplit,printSplit};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+})();
+</script>
+
+
+<style id="kuche-v305-css">
+/* V30.5: ajustes visuales de cartas, promociones, delivery y sincronización. */
+#recipeSyncDiagnostic>summary{font-size:12px;cursor:pointer;color:#32624c;font-weight:700}
+#recipeSyncDiagnostic:not([open])>ul{display:none}
+#commandas #platformOrderLaunch{display:none!important}
+.v305-uber-tile{border:2px solid #1e7255;background:#f2faf6}
+.v305-uber-tile .v304-name{color:#146243}
+#v305-uber-panel{margin:12px 0 16px;padding:18px;border-radius:16px;border:1px solid #bdd9c5;background:#fff}
+#v305-uber-panel[hidden]{display:none!important}
+.v305-platform-form{display:grid;grid-template-columns:minmax(125px,1fr) minmax(125px,1fr) auto;gap:10px;align-items:end;margin:12px 0}
+.v305-platform-form label{font-size:12px;font-weight:700;display:grid;gap:5px}
+.v305-platform-form input{font:inherit;padding:10px;border:1px solid #c5d5cd;border-radius:9px;min-width:0}
+.v305-platform-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:12px 0}
+.v305-platform-order{padding:12px;text-align:left;border:1px solid #bed7c8;background:#f6fbf7;border-radius:10px;cursor:pointer}
+.v305-platform-order strong,.v305-platform-order span{display:block}
+.v305-platform-order span{font-size:11px;color:#667a6d;margin-top:5px}
+.v305-promo-cost-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.v305-promo-kpi{border:1px solid #dce6df;border-radius:10px;padding:10px;background:#f8fbf8}
+.v305-promo-kpi span{font-size:11px;color:#526b5a;display:block}
+.v305-promo-kpi strong{font-size:17px;color:#153e2f;display:block;margin:5px 0}
+.v305-promo-warning{color:#8b4c25;font-weight:650;background:#fff3e6;border-radius:10px;padding:10px;font-size:12px;margin:10px 0}
+.v305-promo-details{font-size:11px;color:#556b60;margin:8px 0}
+#promotionList .promo-card .promo-metrics{display:none!important}
+#v305-uber-panel .primary-button{min-height:39px}
+@media(max-width:650px){.v305-platform-form{grid-template-columns:1fr}.v305-promo-cost-grid{grid-template-columns:1fr}}
+</style>
+<script id="kuche-v305-js">
+/* V30.5. No modifica ni elimina recetas/comandas históricas. */
+(function(){'use strict';
+ const $=id=>document.getElementById(id);
+ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+ const money=n=>'$'+(Number(n)||0).toLocaleString('es-CL',{maximumFractionDigits:0});
+ const main=()=>typeof kucheV172GlobalExtras!=='undefined'&&Array.isArray(kucheV172GlobalExtras)?kucheV172GlobalExtras:[];
+ function isDrink(recipe){return typeof window.KucheV303?.drink==='function'?KucheV303.drink(recipe):/bebida|coca|pepsi|jugo|cafe|limonada|agua|cerveza|te\b/i.test(String(recipe?.name||''));}
+ // Source of truth is the actual extras defined in Recetas y costos, not a second list.
+ // Kitchen recipes can use ALL enabled kitchen extras; bar recipes cannot add kitchen sauces/proteins.
+ const oldExtras=window.kucheV172ExtrasForRecipe;
+ if(typeof oldExtras==='function')window.kucheV172ExtrasForRecipe=function(recipe){
+   const available=typeof inventory!=='undefined'?inventory:[];
+   const drink=isDrink(recipe);
+   const merged=[...main(),...oldExtras(recipe)];
+   const seen=new Set();return merged.filter(e=>{
+     if(e?.active===false)return false;
+     if(!available.some(p=>String(p.id)===String(e.productId)))return false;
+     const label=norm((e.label||'')+' '+(e.productName||''));
+     const inferred=/hielo|jarabe|sirope|shot|leche|cafe|limonada|bebida|agua/i.test(label)?'Barra':'Cocina';
+     const scope=String(e.allowedStations||inferred).toLowerCase();
+     const valid=drink?(scope==='barra'||scope==='ambas'):(scope!=='barra');
+     const key=String(e.id||'')||norm((e.label||'')+'|'+(e.productId||''));
+     if(!valid||seen.has(key))return false;
+     seen.add(key);return true;
+   }).map(e=>({...e}));
+ };
+ // Financial estimates: recipe costs are not assumed to be $0 when missing.
+ function costOf(id){
+   const r=typeof recipes!=='undefined'?recipes.find(x=>String(x.id)===String(id)):null;
+   if(!r)return {ok:false,reason:'Receta no encontrada: '+id};
+   const parts=[...(r.ingredients||[])];const nested=[...(r.baseComponents||[])];
+   if(!parts.length&&!nested.length)return {ok:false,reason:r.name+': sin ingredientes ni recetas base'};
+   for(const p of parts){const product=(typeof inventory!=='undefined'?inventory:[]).find(x=>String(x.id)===String(p.productId));
+     if(!product)return {ok:false,reason:r.name+': falta materia prima '+(p.productName||p.productId)};
+     if(!(Number(product.costNet??product.cost)>0))return {ok:false,reason:r.name+': costo no registrado para '+product.name};
+   }
+   try{const val=Number(calculateSavedRecipe(r).costPerPortion);
+     if(!Number.isFinite(val)||val<=0)return {ok:false,reason:r.name+': costo de elaboración incompleto'};
+     return {ok:true,value:val,name:r.name};
+   }catch(e){return {ok:false,reason:r.name+': '+String(e.message||e)};}
+ }
+ function range(p){
+   let lo=0,hi=0;const issues=[],lowNames=[],highNames=[];
+   for(const c of (typeof getPromotionComponents==='function'?getPromotionComponents(p):p.components||[])){
+     const item=costOf(c.recipeId),qty=Number(c.quantity||0);
+     if(!item.ok){issues.push(item.reason);continue;}
+     lo+=item.value*qty;hi+=item.value*qty;
+     lowNames.push(qty+'× '+item.name);highNames.push(qty+'× '+item.name);
+   }
+   for(const group of (typeof getPromotionChoiceGroups==='function'?getPromotionChoiceGroups(p):p.choiceGroups||[])){
+     const n=Number(group.choose||0),options=(group.options||[]).map(o=>costOf(o.recipeId));
+     if(n<=0||!options.length){issues.push('Grupo «'+(group.name||'Elección')+'» incompleto');continue;}
+     for(const opt of options)if(!opt.ok)issues.push(opt.reason);
+     const valid=options.filter(x=>x.ok).sort((a,b)=>a.value-b.value);
+     if(!valid.length)continue;
+     lo+=n*valid[0].value;hi+=n*valid[valid.length-1].value;
+     lowNames.push(n+'× '+valid[0].name);highNames.push(n+'× '+valid[valid.length-1].name);
+   }
+   const vat=Number(typeof costSettings!=='undefined'?costSettings.vat:19);
+   const vatRate=Number.isFinite(vat)&&vat>=0?vat:19;
+   const saleNet=Number(p.price||0)/(1+vatRate/100);
+   return {lo,hi,issues:[...new Set(issues)],lowNames,highNames,saleNet,vatRate};
+ }
+ function decoratePromotions(){
+   const box=$('promotionList');if(!box||typeof promotions==='undefined')return;
+   const query=($('promotionSearch')?.value||'').toLowerCase(),shown=promotions.filter(p=>(p.name+' '+(p.label||'')).toLowerCase().includes(query));
+   box.querySelectorAll('.promo-card').forEach((card,i)=>{
+     const p=shown[i];if(!p)return;card.querySelectorAll('.v305-promo-cost').forEach(el=>el.remove());
+     const r=range(p),complete=!r.issues.length;
+     const sec=document.createElement('div');sec.className='v305-promo-cost';
+     const lowMargin=r.saleNet-r.lo,highMargin=r.saleNet-r.hi;
+     const m=(x)=>money(Math.round(x));
+     const pct=x=>r.saleNet>0?(x/r.saleNet*100).toLocaleString('es-CL',{maximumFractionDigits:1})+' %':'—';
+     sec.innerHTML=complete?
+       '<div class="v305-promo-cost-grid"><div class="v305-promo-kpi"><span>Costo mínimo · combinación económica</span><strong>'+m(r.lo)+'</strong><span>Margen mayor: '+m(lowMargin)+' ('+pct(lowMargin)+')</span></div>'+
+       '<div class="v305-promo-kpi"><span>Costo máximo · combinación cara</span><strong>'+m(r.hi)+'</strong><span>Margen menor: '+m(highMargin)+' ('+pct(highMargin)+')</span></div></div>'+
+       '<details class="v305-promo-details"><summary>Ver productos de cada combinación</summary><p><b>Más económica:</b> '+esc(r.lowNames.join(' · '))+'</p><p><b>Más cara:</b> '+esc(r.highNames.join(' · '))+'</p></details>'+
+       (highMargin<0?'<div class="v305-promo-warning">Atención: la combinación más cara supera el ingreso neto de la promoción.</div>':''):
+       '<div class="v305-promo-warning">Costo incompleto. No se puede calcular una ganancia fiable hasta completar las fichas técnicas: '+esc(r.issues.slice(0,5).join('; '))+'</div>';
+     if(complete)sec.insertAdjacentHTML('afterbegin','<div class="v305-promo-details">Precio con IVA: '+m(p.price)+' · Venta neta estimada: '+m(r.saleNet)+' · IVA configurado: '+r.vatRate+' %. Margen antes de gastos generales no incluidos.</div>');
+     card.querySelector('.promo-actions')?.before(sec);
+   });
+ }
+ const prevPromos=window.renderPromotions;
+ if(typeof prevPromos==='function')window.renderPromotions=function(...args){const r=prevPromos.apply(this,args);decoratePromotions();return r;};
+ const prevPreview=window.updatePromotionPreview;
+ if(typeof prevPreview==='function')window.updatePromotionPreview=function(...args){const r=prevPreview.apply(this,args);const el=$('promotionPreview');if(!el)return r;
+   if(typeof collectPromotionComponents!=='function'||typeof collectPromotionChoiceGroups!=='function')return r;
+   const p={components:collectPromotionComponents(),choiceGroups:collectPromotionChoiceGroups(),price:Number($('promotionPrice')?.value||0)},v=range(p);
+   if(v.issues.length)el.innerHTML='<div class="v305-promo-warning">Costos por completar: '+esc(v.issues.slice(0,5).join('; '))+'<br>No se puede calcular un margen fiable hasta corregir las fichas.</div>';
+   else el.insertAdjacentHTML('beforeend','<div class="v305-promo-details">Combinación más económica: '+money(Math.round(v.lo))+' · más cara: '+money(Math.round(v.hi))+' · contribución mínima estimada (sin IVA): '+money(Math.round(v.saleNet-v.hi))+'</div>');
+   return r;};
+ // Display Uber Eats in the same table grid without creating a physical table.
+ function ensureUberPanel(){if($('v305-uber-panel'))return;
+   const grid=$('v304-grid-wrap');if(!grid)return;
+   const host=document.createElement('section');host.id='v305-uber-panel';host.hidden=true;
+   host.innerHTML='<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><h3 style="margin:0;color:#153e2f">Uber Eats · Pedidos</h3><button class="secondary-button" type="button" onclick="kucheV305.hideUber()">Cerrar</button></div>'+
+   '<p class="v304-mini">Pedidos anotados manualmente. No se importan automáticamente desde Uber Eats.</p>'+
+   '<div class="v305-platform-form"><label>Número de pedido<input id="v305-uber-number" maxlength="50" placeholder="Ej. 4587"></label><label>Cliente (opcional)<input id="v305-uber-customer" maxlength="100" placeholder="Nombre o referencia"></label><button class="primary-button" type="button" onclick="kucheV305.newUber()">+ Abrir pedido</button></div>'+
+   '<strong>Pedidos abiertos</strong><div id="v305-uber-open" class="v305-platform-list"></div>';
+   grid.after(host);
+ }
+ function renderUberTile(){const grid=$('v304-home-table-grid');if(!grid)return;
+   ensureUberPanel();const existing=grid.querySelector('#v305-uber-tile');if(existing)existing.remove();
+   const open=(typeof posOrders!=='undefined'?posOrders:[]).filter(o=>o.status==='open'&&o.serviceType==='platform'&&String(o.platformId||'')==='uber_eats');
+   const btn=document.createElement('button');btn.type='button';btn.id='v305-uber-tile';btn.className='v304-table v305-uber-tile';
+   btn.innerHTML='<span class="v304-name">Uber Eats</span><span class="v304-state">Pedidos externos</span><span class="v304-meta">'+open.length+' pedido(s) abiertos · Sin mesa física</span>';
+   btn.onclick=showUber;grid.append(btn);if(!$('v305-uber-panel')?.hidden)renderUberOpen();
+ }
+ function renderUberOpen(){const host=$('v305-uber-open');if(!host)return;const open=(typeof posOrders!=='undefined'?posOrders:[]).filter(o=>o.status==='open'&&o.serviceType==='platform'&&String(o.platformId||'')==='uber_eats');
+   host.innerHTML=open.length?open.map(o=>'<button type="button" class="v305-platform-order" data-v305-order="'+esc(o.id)+'"><strong>#'+esc(o.platformOrderNumber||'Sin número')+'</strong><span>'+esc(o.customerName||'')+' · '+money(typeof getOrderTotal==='function'?getOrderTotal(o):0)+'</span></button>').join(''):'<p class="v304-mini">No hay pedidos abiertos.</p>';
+ }
+ function showUber(){ensureUberPanel();const el=$('v305-uber-panel');if(!el)return;el.hidden=false;renderUberOpen();el.scrollIntoView({behavior:'smooth',block:'nearest'});}
+ function hideUber(){const panel=$('v305-uber-panel');if(panel)panel.hidden=true;}
+ function resumeUber(id){hideUber();if(typeof window.kucheV304?.selectDeliveryOrder==='function')return kucheV304.selectDeliveryOrder(id);alert('No está disponible la vista del pedido.');}
+ function newUber(){const id=$('v305-uber-number')?.value.trim(),customer=$('v305-uber-customer')?.value.trim();
+   if(!id)return alert('Ingresa el número de pedido de Uber Eats.');
+   const platform=$('platformPOSSelect'),ref=$('platformPOSReference'),name=$('platformPOSCustomer');
+   if(!platform||!ref||typeof window.kucheOpenPlatformOrder!=='function')return alert('El módulo de plataformas todavía no terminó de cargar.');
+   platform.value='uber_eats';if(platform.value!=='uber_eats')return alert('Uber Eats debe estar habilitado en el módulo Plataformas.');
+   ref.value=id;if(name)name.value=customer;
+   const previousId=typeof activePOSOrderId!=='undefined'?activePOSOrderId:null;
+   try{window.kucheOpenPlatformOrder();}catch(e){console.error('Uber Eats',e);return alert('No se pudo abrir el pedido: '+e.message);}
+   const order=typeof getActivePOSOrder==='function'?getActivePOSOrder():null;
+   if(!order||order.serviceType!=='platform'||String(order.platformId)!=='uber_eats'){return alert('No se confirmó el pedido. Revisa la plataforma y el número ingresado.');}
+   $('v305-uber-number').value='';if($('v305-uber-customer'))$('v305-uber-customer').value='';
+   resumeUber(order.id);
+ }
+ document.addEventListener('click',e=>{const target=e.target.closest('[data-v305-order]');if(target)resumeUber(target.dataset.v305Order);});
+ // Correct visible label: only the existing V30.4 action sends the current order.
+ function verifySendButton(){const button=$('v304-send-button');if(!button)return;const text=button.textContent.trim();if(text.startsWith('Enviar pedido'))button.textContent=text.replace('Enviar pedido','Enviar comanda');
+   if(button.hasAttribute('onclick')&&!button.getAttribute('onclick').includes('kucheV304.send()'))button.setAttribute('onclick','kucheV304.send()');}
+ const start=()=>{ensureUberPanel();renderUberTile();decoratePromotions();verifySendButton();
+   const original=window.kucheV304?.render;
+   if(typeof original==='function'&&!original.__v305){const wrapped=(...args)=>{const r=original(...args);renderUberTile();verifySendButton();return r;};wrapped.__v305=true;kucheV304.render=wrapped;}
+ };
+ window.kucheV305={renderUberTile,showUber,hideUber,resumeUber,newUber,costRange:range,decoratePromotions};
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();
 </script>
 
