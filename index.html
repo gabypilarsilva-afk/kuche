@@ -21444,8 +21444,6 @@ install();history();renderReasonReports();
 
 </script>
 <!-- V30 JavaScript integrado al final del archivo -->
-</body>
-</html>
 
 <style id="kuche-package-content-style">
 .kuche-pack-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:12px}#kuchePackFields{padding:16px;border:1px solid var(--border,#ddd);border-radius:12px}#kuchePackSummary{margin-top:10px}#productBasePerPurchase[readonly]{background:var(--bg,#f5f5f5)}@media(max-width:700px){.kuche-pack-grid{grid-template-columns:1fr}}
@@ -24427,3 +24425,281 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 window.KucheV303={safeArchive,drink,isProtein,installExtraScope,moveAudit};
 })();
 </script>
+
+<style id="kuche-v304-style">
+/* V30.4 — Navegación por mesas. Mantiene el POS/KDS y cobro de la versión previa. */
+#commandas.v304-home > :not(#v304-shell){display:none!important}
+#commandas.v304-home>.page-header,
+#commandas.v304-home>.pos-kpi-grid,
+#commandas.v304-home>#posStockBanner,
+#commandas.v304-home>#posReadyBanner,
+#commandas.v304-home>.pos-workspace,
+#commandas.v304-home>#tableTransferPanel,
+#commandas.v304-home>#productCustomizerPanel,
+#commandas.v304-home>#promoCustomizerPanel,
+#commandas.v304-home>#posPaymentPanel,
+#commandas.v304-home>.card,
+#commandas.v304-home>.form-panel,
+#commandas.v304-home>.integral-panel{display:none!important}
+#commandas.v304-detail>.page-header,
+#commandas.v304-detail>.pos-kpi-grid,
+#commandas.v304-detail>#posStockBanner,
+#commandas.v304-detail>#posReadyBanner,
+#commandas.v304-detail>.card{display:none!important}
+#commandas #v304-shell{display:block}
+#commandas.v304-home #v304-detail-bar,
+#commandas.v304-home #v304-discount-box,
+#commandas.v304-home #v304-split-box{display:none!important}
+#commandas.v304-detail #v304-home-head,
+#commandas.v304-detail #v304-grid-wrap{display:none!important}
+#commandas.v304-detail .pos-workspace{display:grid!important;margin-top:14px!important}
+#commandas.v304-detail .pos-order-actions{display:none!important}
+#commandas .context-info-button{display:none!important}
+body:has(#commandas.active) #v30-floating,
+body:has(#commandas.active) #v30-open,
+body:has(#commandas.active) #a27Help{display:none!important}
+#v304-shell{font-family:inherit;color:var(--text);margin:0 0 12px}
+.v304-toolbar{display:flex;align-items:center;justify-content:space-between;gap:13px;flex-wrap:wrap;margin:10px 0 18px}
+.v304-toolbar h1{margin:0;font-size:clamp(22px,2.6vw,32px);color:var(--green-dark,#173f35)}
+.v304-toolbar p{margin:4px 0 0;font-size:12px;color:var(--muted)}
+.v304-tools{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.v304-tools button,.v304-actions button{min-height:38px;border-radius:10px;font-size:12px}
+#v304-home-table-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:14px;margin-top:12px}
+.v304-table{display:flex;flex-direction:column;gap:9px;text-align:left;border:1.5px solid #d7e1db;border-radius:15px;padding:17px;background:#fff;cursor:pointer;min-height:148px;box-shadow:0 4px 16px rgba(17,51,40,.04);transition:box-shadow .16s,transform .16s}
+.v304-table:hover{transform:translateY(-2px);box-shadow:0 8px 22px #173f3522}
+.v304-table:focus-visible{outline:3px solid #3e8a77;outline-offset:2px}
+.v304-table.occupied{border-color:#e8c978;background:#fffaf0}
+.v304-table.reserved{border-color:#a6c3e6;background:#f4f9ff}
+.v304-table.waiting{border-color:#d6a1a1;background:#fff5f3}
+.v304-table .v304-name{font-size:18px;font-weight:800;color:#163c30}
+.v304-table .v304-state{align-self:flex-start;border-radius:99px;font-size:11px;font-weight:750;padding:5px 10px;background:#e7f3e8;color:#287449}
+.v304-table.occupied .v304-state{background:#fff0be;color:#856110}
+.v304-table.reserved .v304-state{background:#e0eeff;color:#32699c}
+.v304-table.waiting .v304-state{background:#ffdfd8;color:#9b4632}
+.v304-table .v304-meta{color:#526a5b;font-size:12px;line-height:1.5}
+.v304-tile-note{color:var(--muted);font-size:12px}
+#v304-detail-bar{border:1px solid var(--border,#d6e2dc);border-radius:16px;background:white;padding:14px 15px}
+.v304-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 0}
+.v304-actions button{padding:9px 13px;white-space:normal}
+.v304-feature{border:1px solid #d5e2d9;border-radius:12px;background:#fff;padding:14px;margin:14px 0}
+.v304-feature h3{font-size:15px;margin:0 0 8px;color:#173f35}
+.v304-feature .v304-row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.v304-feature label{display:grid;gap:5px;font-size:11px;font-weight:700;color:#51665b}
+.v304-feature input,.v304-feature select{background:#fff;border:1px solid #cbd9cf;padding:10px;border-radius:8px;min-height:38px;min-width:100px;font:inherit;font-size:12px;color:#21392e}
+.v304-feature .v304-summary{margin:9px 0;color:#526b5b;font-size:12px;line-height:1.5}
+.v304-feature .v304-warning{color:#97531f;background:#fff5e3;padding:9px;border-radius:8px;font-size:11px}
+#v304-split-box{scroll-margin-top:20px}
+.v304-split-units{display:grid;gap:8px;margin:12px 0}
+.v304-split-unit{display:grid;grid-template-columns:minmax(0,1fr) 128px;gap:9px;align-items:center;border-bottom:1px solid #e8eee9;padding:7px 0;font-size:12px}
+.v304-split-unit select{width:100%}
+.v304-split-account{padding:11px;border:1px solid #e1ebe3;border-radius:10px;margin-top:8px;background:#f9fcf9}
+.v304-split-account strong{color:#173f35}
+.v304-split-account .v304-split-line{display:flex;justify-content:space-between;gap:10px;font-size:12px;margin:4px 0}
+.v304-split-account .v304-split-line span:first-child{min-width:0;overflow-wrap:anywhere}
+.v304-mini{font-size:11px;color:#677c6e;line-height:1.45}
+@media(max-width:900px){#commandas.v304-detail .pos-workspace{grid-template-columns:1fr!important}#commandas .pos-order-card{position:static}}
+@media(max-width:650px){#v304-home-table-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.v304-table{min-height:125px;padding:11px}.v304-table .v304-name{font-size:15px}.v304-table .v304-meta{font-size:11px}.v304-split-unit{grid-template-columns:1fr}.v304-feature .v304-row{flex-direction:column;align-items:stretch}.v304-feature label{width:100%}}
+</style>
+<script id="kuche-v304-script">
+/* V30.4 — integra navegación y precuenta; nunca descuenta puntos ni cobra al hacer una vista previa. */
+(function(){
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=v=>'$'+Math.round(Number(v)||0).toLocaleString('es-CL');
+let stage='home', splitMode='people', splitCount=2, splitAssignments={}, sendBusy=false;
+const page=()=> $('commandas');
+const active=()=>typeof getActivePOSOrder==='function'?getActivePOSOrder():null;
+const sub=o=>typeof getOrderSubtotal==='function'?Math.round(getOrderSubtotal(o)):0;
+const total=o=>Math.max(0,sub(o)-Math.max(0,Number(o?.discount||0)));
+const list=()=>typeof diningTables!=='undefined'?diningTables.filter(t=>t.active!==false):[];
+const orders=()=>typeof posOrders!=='undefined'?posOrders:[];
+const details=o=>(o?.items||[]).filter(i=>!i.promotionComponent&&Number(i.quantity||0)>0&&!i.hidden);
+const hasPromo=o=>details(o).some(i=>i.itemType==='promotion'||i.promotionId||i.customizable);
+const statusOf=t=>{
+ const o=orders().find(x=>String(x.tableId)===String(t.id)&&x.status==='open');
+ if(o){const st=typeof rtOrderDisplayState==='function'?rtOrderDisplayState(o):'';if(st==='Lista')return {name:'Pedido listo',cls:'waiting',o};
+ if((o.items||[]).length===0)return {name:'Ocupada',cls:'occupied',o};
+ return {name:st==='En preparación'?'En preparación':'Ocupada',cls:'occupied',o};}
+ const today=typeof getToday==='function'?getToday():new Date().toISOString().slice(0,10);
+ const now=Date.now();const reserved=(typeof reservations!=='undefined'?reservations:[]).find(r=>String(r.tableId)===String(t.id)&&r.date===today&&!['cancelada','finalizada'].includes(String(r.status||'').toLowerCase())&&
+ Math.abs(Date.parse(r.date+'T'+(r.time||'00:00')+':00')-now)<=75*60000);
+ return reserved?{name:'Reservada',cls:'reserved',r:reserved}:{name:'Libre',cls:'free'};
+};
+function install(){const p=page();if(!p||$('v304-shell'))return;
+ const shell=document.createElement('div');shell.id='v304-shell';shell.innerHTML=`
+ <div id="v304-home-head" class="v304-toolbar"><div><h1>Mesas y comandas</h1><p>Selecciona una mesa para comenzar o continuar su atención.</p></div>
+ <div class="v304-tools"><button class="secondary-button" type="button" onclick="kucheV304.refresh()">Actualizar</button><button class="primary-button" type="button" onclick="kucheV302OpenTables()">+ Gestionar mesas</button><button class="secondary-button" onclick="kucheV304.shortcut('quick-tasks')">Tareas</button><button class="secondary-button" onclick="kucheV304.shortcut('quick-count')">Inventario</button><button class="secondary-button" onclick="kucheV304.shortcut('quick-waste')">Merma</button><button class="secondary-button" onclick="kucheV304.help()">Ayuda</button></div></div>
+ <div id="v304-grid-wrap"><div id="v304-home-table-grid"></div></div>
+ <div id="v304-detail-bar"><div class="v304-toolbar"><div><h1 id="v304-detail-title">Mesa</h1><p id="v304-detail-status"></p></div><button class="secondary-button" onclick="kucheV304.home()">← Todas las mesas</button></div>
+ <div class="v304-row v304-order-type" style="margin:6px 0 10px"><label>Tipo de pedido <select id="v304-order-kind" onchange="kucheV304.setType(this.value)"><option value="">Seleccionar antes de enviar</option><option value="dine_in">Consumir en el local</option><option value="takeaway">Para llevar</option></select></label></div>
+ <div class="v304-actions"><button class="primary-button" onclick="kucheV304.focusCatalog()">+ Agregar producto</button><button class="primary-button" id="v304-send-button" onclick="kucheV304.send()">Enviar pedido</button><button class="secondary-button" onclick="kucheV304.openDiscount()">Descuentos</button><button class="secondary-button" onclick="kucheV304.openSplit()">Dividir cuenta</button><button class="secondary-button" onclick="kucheV304.prebill()">Precuenta</button><button class="secondary-button" onclick="kucheV304.transfer()">Cambiar mesa</button><button class="primary-button" onclick="kucheV304.payment()">Cobrar cuenta / RUT</button><button class="secondary-button" onclick="kucheV304.shortcut('quick-tasks')">Tareas</button><button class="secondary-button" onclick="kucheV304.shortcut('quick-count')">Inventario</button><button class="secondary-button" onclick="kucheV304.shortcut('quick-waste')">Merma</button></div></div>
+ <section id="v304-discount-box" class="v304-feature" hidden><h3>Descuento antes de la precuenta</h3><div class="v304-row"><label>Tipo<select id="v304-discount-type"><option value="percent">Porcentaje (%)</option><option value="amount">Monto ($)</option></select></label><label>Valor<input id="v304-discount-value" type="number" min="0" step="1" value="0"></label><label>Aplicar a<select id="v304-discount-scope"><option value="eligible">Productos sin promoción</option><option value="full">Cuenta completa, si corresponde</option></select></label><button class="primary-button" onclick="kucheV304.applyDiscount()">Aplicar descuento</button><button class="secondary-button" onclick="kucheV304.clearDiscount()">Quitar descuento</button></div><p id="v304-discount-summary" class="v304-summary"></p><p class="v304-warning">Los descuentos manuales requieren autorización. No se aplican a promociones incompatibles y la cuenta solo se cobra desde el POS.</p></section>
+ <section id="v304-split-box" class="v304-feature" hidden><h3>División de cuenta</h3><p class="v304-warning">División informativa para revisar e imprimir. No genera cobros ni tickets tributarios separados; el cobro real continúa en el POS con sus medios de pago.</p><div class="v304-row"><label>Dividir por<select id="v304-split-mode" onchange="kucheV304.splitMode(this.value)"><option value="people">Número de personas</option><option value="products">Productos</option><option value="amount">Montos personalizados</option></select></label><label>Número de cuentas<input id="v304-split-count" type="number" min="2" max="20" value="2" onchange="kucheV304.splitCount(this.value)"></label></div><div id="v304-split-inputs"></div><div id="v304-split-result"></div><div class="v304-actions"><button class="secondary-button" onclick="kucheV304.printSplit()">Imprimir divisiones</button><button class="secondary-button" onclick="kucheV304.closeSplit()">Cerrar</button></div></section>`;
+ p.insertBefore(shell,p.firstChild);
+ // El POS original conserva catálogo, comandas, KDS, pagos y persistencia.
+ const existing=p.querySelector('#posTablesGrid')?.closest('.card');if(existing)existing.classList.add('v304-original-tables');
+ p.classList.toggle('v304-home',true);p.classList.remove('v304-detail');
+ const oldSend=p.querySelector('.pos-order-actions button[onclick*="sendCurrentPOSOrderToKDS"]');if(oldSend){oldSend.removeAttribute('onclick');oldSend.onclick=()=>window.kucheV304.send();oldSend.dataset.v304Send='1';oldSend.textContent='Enviar pedido';}
+}
+function home(){stage='home';const p=page();if(!p)return;p.classList.add('v304-home');p.classList.remove('v304-detail');
+ for(const id of ['v304-discount-box','v304-split-box','posPaymentPanel','productCustomizerPanel','promoCustomizerPanel','tableTransferPanel']){const el=$(id);if(!el)continue;if(el.classList.contains('form-panel'))el.classList.remove('open');if(id.startsWith('v304-'))el.hidden=true;}
+ render();p.scrollIntoView({behavior:'auto',block:'start'});
+}
+function selectTable(id){const t=list().find(t=>String(t.id)===String(id));if(!t)return;
+ if(typeof openPOSTable!=='function')return alert('No está disponible el módulo de mesas.');
+ stage='detail';page()?.classList.remove('v304-home');page()?.classList.add('v304-detail');
+ openPOSTable(t.id);render();page()?.scrollIntoView({behavior:'auto',block:'start'});
+}
+function render(){const p=page();if(!p||!$('v304-home-table-grid'))return;
+ const ts=list();$('v304-home-table-grid').innerHTML=ts.length?ts.map(t=>{const s=statusOf(t),o=s.o,elapsed=o?.openedAt?Math.max(0,Math.round((Date.now()-Date.parse(o.openedAt))/60000)):0;
+ return `<button type="button" class="v304-table ${s.cls}" onclick="kucheV304.selectTable('${esc(String(t.id))}')" aria-label="${esc(t.name)}: ${esc(s.name)}"><span class="v304-name">${esc(t.name)}</span><span class="v304-state">${esc(s.name)}</span><span class="v304-meta">${o?`${Number(o.people||1)} persona(s) · ${elapsed} min<br><strong>${money(total(o))}</strong>`:s.r?`${Number(s.r.people||0)} personas · ${esc(s.r.time||'')}`:`Capacidad: ${Number(t.capacity||0)||'—'} · Disponible`}</span></button>`}).join(''):'<div class="v304-feature">Todavía no hay mesas configuradas. <button class="primary-button" onclick="kucheV302OpenTables()">Crear la primera mesa</button></div>';
+ const o=active();$('v304-detail-title').textContent=o?.tableName||'Selecciona una mesa';
+ const f=$('v304-order-kind');if(f&&o){f.value=o.fulfillmentType||'';f.disabled=!!o.takeawayPackagingApplied;}
+ $('v304-detail-status').textContent=o?`${o.people||1} persona(s) · ${o.items?.length||0} línea(s) · Total ${money(total(o))} · ${typeof rtOrderDisplayState==='function'?rtOrderDisplayState(o):'Abierta'}`:'';
+ const drafts=o?(o.items||[]).filter(x=>!x.commercialOnly&&!x.sentAt):[];
+ if(o?.v304SendUnverified)$('v304-detail-status').textContent+=' · ATENCIÓN: envío aún no confirmado';
+ const send=$('v304-send-button');if(send){send.disabled=sendBusy||(!drafts.length&&!o?.v304SendUnverified);send.textContent=sendBusy?'Verificando…':o?.v304SendUnverified?'Verificar envío pendiente':drafts.length?`Enviar pedido (${drafts.length})`:'Todo enviado';}
+ const legacy=p.querySelector('[data-v304-send]');if(legacy){legacy.disabled=sendBusy||(!drafts.length&&!o?.v304SendUnverified);legacy.textContent=sendBusy?'Verificando…':o?.v304SendUnverified?'Verificar envío pendiente':drafts.length?`Enviar pedido (${drafts.length})`:'Todo enviado';}
+ // Si no hay mesa seleccionada, nunca mostrar la pantalla operativa.
+ if(stage==='detail'&&!o){stage='home';p.classList.remove('v304-detail');p.classList.add('v304-home');}
+ if(!$('v304-discount-box')?.hidden)renderDiscount();
+ if(!$('v304-split-box')?.hidden)renderSplit();
+}
+function setType(value){const o=active();if(!o)return;if(o.takeawayPackagingApplied&&o.fulfillmentType!==value){alert('No se puede cambiar el tipo: ya se descontó embalaje para llevar.');render();return;}if(typeof window.v293SetType==='function')window.v293SetType(value);else{o.fulfillmentType=value;o.fulfillmentUpdatedAt=new Date().toISOString();if(typeof savePOSOrders==='function')savePOSOrders();}render();}
+function focusCatalog(){if(!active())return alert('Selecciona una mesa.');$('posProductSearch')?.focus();$('posProductGrid')?.scrollIntoView({behavior:'smooth',block:'center'});}
+function shortcut(action){const b=document.querySelector(`#v30-floating [data-action="${action}"]`);if(b)b.click();else alert('La función todavía no está disponible en esta sesión.');}
+function help(){const b=$('a27Help');if(b)b.click();else if(typeof window.kuche299Help?.open==='function')window.kuche299Help.open();}
+function transfer(){if(!active())return alert('Selecciona una mesa.');if(typeof openTableTransferPanel==='function')openTableTransferPanel();$('tableTransferPanel')?.scrollIntoView({behavior:'smooth',block:'center'});}
+async function send(){const o=active();if(!o)return alert('Primero selecciona una mesa.');if(sendBusy)return;
+ if(o.v304SendUnverified)return checkPendingSend();
+ if(!o.fulfillmentType)return alert('Antes de enviar, selecciona «Consumir en el local» o «Para llevar» en la comanda.');
+ if(!(o.items||[]).some(x=>!x.commercialOnly&&!x.sentAt))return alert('No hay productos nuevos por enviar.');
+ sendBusy=true;render();
+ try{const success=await window.sendCurrentPOSOrderToKDS('all',true);if(!success){o.v304SendUnverified=true;if(typeof savePOSOrders==='function')savePOSOrders();alert('No se confirmó el envío en Supabase y cocina. No generes otra comanda: utiliza «Verificar envío pendiente» para comprobar las líneas originales sin duplicarlas.');return;}o.v304SendUnverified=false;if(typeof savePOSOrders==='function')savePOSOrders();render();}
+ catch(e){o.v304SendUnverified=true;if(typeof savePOSOrders==='function')savePOSOrders();console.error('Error de envío V30.4',e);alert('Error al enviar: '+(e?.message||String(e))+'. Usa la verificación pendiente, no crees una segunda comanda.');}
+ finally{sendBusy=false;render();}
+}
+async function checkPendingSend(){
+ const o=active();if(!o?.v304SendUnverified)return;
+ if(sendBusy)return;
+ if(typeof kucheCloud==='undefined'||!kucheCloud||typeof cloudOrganization==='undefined'||!cloudOrganization?.id){alert('No hay conexión activa con Supabase para comprobar las comandas. Mantén la advertencia hasta recuperar la conexión.');return;}
+ const sent=(o.items||[]).filter(i=>!!i.sentAt&&!!i.dispatchBatchKey&&!i.commercialOnly);
+ if(!sent.length){o.v304SendUnverified=false;if(typeof savePOSOrders==='function')savePOSOrders();render();return;}
+ sendBusy=true;render();
+ try{
+   if(typeof rtSyncCurrentOrderToCloud!=='function'||typeof rtCreateKDSLines!=='function')throw Error('Faltan las funciones de sincronización de comandas.');
+   const orderOK=await rtSyncCurrentOrderToCloud(o);if(!orderOK||!o.cloudId)throw Error('La orden no se pudo confirmar en la nube.');
+   const read=async()=>{
+     const {data,error}=await kucheCloud.from('kds_lines').select('source_local_id,order_id,status').eq('organization_id',cloudOrganization.id).eq('order_id',o.cloudId);
+     if(error)throw error;
+     return new Set((data||[]).map(row=>String(row.source_local_id)));
+   };
+   let found=await read();let missing=sent.filter(i=>!found.has(String(i.id)+'::'+String(i.dispatchBatchKey)));
+   // La clave única de cada línea evita duplicar pedidos existentes; solo se crean las ausentes.
+   if(missing.length){const batches=[...new Set(missing.map(x=>String(x.dispatchBatchKey)))];for(const key of batches){const group=missing.filter(i=>String(i.dispatchBatchKey)===key);const ok=await rtCreateKDSLines(o,group,key);if(!ok)throw Error('No se pudieron completar las líneas faltantes de cocina.');}}
+   found=await read();missing=sent.filter(i=>!found.has(String(i.id)+'::'+String(i.dispatchBatchKey)));
+   if(missing.length)throw Error('Todavía faltan '+missing.length+' líneas por confirmar.');
+   o.v304SendUnverified=false;if(typeof savePOSOrders==='function')savePOSOrders();
+   if(typeof rtLoadOrdersFromCloud==='function')await rtLoadOrdersFromCloud();
+   const current=active();if(current){current.v304SendUnverified=false;if(typeof savePOSOrders==='function')savePOSOrders();}
+   alert('Envío verificado: todas las líneas registradas de la comanda existen en cocina.');
+ }catch(e){console.error('V30.4 Verificación KDS',e);alert('La comanda sigue pendiente de verificar: '+(e.message||e)+'. No vuelvas a crear el pedido sin revisar el KDS.');}
+ finally{sendBusy=false;render();}
+}
+function openDiscount(){const o=active();if(!o||!o.items?.length)return alert('Agrega productos a la mesa antes de descontar.');$('v304-discount-box').hidden=false;$('v304-split-box').hidden=true;renderDiscount();$('v304-discount-box').scrollIntoView({behavior:'smooth',block:'center'});}
+function eligible(o){return details(o).reduce((s,i)=>s+(!(i.itemType==='promotion'||i.promotionId||i.customizable)?Number(i.quantity||0)*Number(i.unitPrice||0):0),0);}
+function renderDiscount(){const o=active();if(!o)return;const el=$('v304-discount-summary');if(!el)return;const e=eligible(o),p=hasPromo(o);$('v304-discount-scope').querySelector('[value="full"]').disabled=p;
+ if(p&&$('v304-discount-scope').value==='full')$('v304-discount-scope').value='eligible';
+ el.textContent=`Subtotal: ${money(sub(o))} · Elegible sin promociones: ${money(e)} · Descuento actual: ${money(o.discount||0)} · Total: ${money(total(o))}.`;
+}
+function applyDiscount(){const o=active();if(!o)return; if(o.pendingReward)return alert('Quita el canje de puntos antes de aplicar un descuento manual. No se combinarán automáticamente.');
+ const mode=$('v304-discount-type').value,scope=$('v304-discount-scope').value,v=Number($('v304-discount-value').value);
+ if(!Number.isFinite(v)||v<=0)return alert('Introduce un valor positivo.');
+ if(mode==='percent'&&v>100)return alert('El porcentaje no puede superar 100 %.');
+ if(scope==='full'&&hasPromo(o))return alert('No se aplica el descuento general porque hay promociones. Utiliza «Productos sin promoción».');
+ const base=scope==='eligible'?eligible(o):sub(o);
+ if(base<=0)return alert('No hay productos elegibles para este descuento.');
+ const discount=Math.round(Math.min(base,mode==='percent'?base*v/100:v));
+ if(discount<=0)return alert('El descuento calculado es cero.');
+ if(typeof authorizeAdminOverride!=='function'||!authorizeAdminOverride('Aplicar descuento',''+o.tableName,'Descuento previo a precuenta '+money(discount)))return;
+ o.discount=discount;o.v304Discount={mode,scope,value:v,amount:discount,authorizedAt:new Date().toISOString(),authorizedBy:(typeof getPOSWorkerIdentity==='function'?getPOSWorkerIdentity().workerName:'Administración')};
+ if(typeof savePOSOrders==='function')savePOSOrders();
+ const d=$('posDiscount');if(d){d.value=discount;d.readOnly=false;}if(typeof rebalancePOSPaymentToTotal==='function')rebalancePOSPaymentToTotal();if(typeof updatePOSPaymentCheck==='function')updatePOSPaymentCheck();
+ render();
+}
+function clearDiscount(){const o=active();if(!o)return;if(o.pendingReward)return alert('Primero quita el canje desde el panel del club.');if(Number(o.discount||0)&&!confirm('¿Quitar el descuento de esta cuenta?'))return;
+ o.discount=0;o.v304Discount=null;if(typeof savePOSOrders==='function')savePOSOrders();if($('posDiscount'))$('posDiscount').value=0;
+ if(typeof rebalancePOSPaymentToTotal==='function')rebalancePOSPaymentToTotal();if(typeof updatePOSPaymentCheck==='function')updatePOSPaymentCheck();render();
+}
+function prebill(){const o=active();if(!o?.items?.length)return alert('No hay productos en la cuenta.');
+ if(o.pendingReward&&Number(o.discount||0)!==Number(o.pendingReward.discount||0))return alert('Revisa el canje antes de imprimir.');
+ if(typeof v19PrintPrebill==='function')v19PrintPrebill();else alert('El generador de precuentas no está disponible.');}
+function payment(){const o=active();if(!o?.items?.length)return alert('Primero agrega productos.');
+ if(typeof window.openPOSPayment!=='function')return alert('No está disponible el cobro.');
+ window.openPOSPayment();if(!$('posPaymentPanel')?.classList.contains('open'))return;
+ if(o.v304Discount&&!o.pendingReward){$('posDiscount').value=o.v304Discount.amount; if(typeof rebalancePOSPaymentToTotal==='function')rebalancePOSPaymentToTotal();if(typeof updatePOSPaymentCheck==='function')updatePOSPaymentCheck();}
+ $('posPaymentPanel')?.scrollIntoView({behavior:'smooth',block:'start'});
+ const rut=$('v19ClubRut');if(rut){rut.placeholder='RUT del cliente: buscar, acumular o canjear puntos';}
+}
+function splitItems(o){const units=[];for(const item of details(o))for(let i=0;i<Math.max(0,Math.round(Number(item.quantity||0)));i++)units.push({key:String(item.id)+':'+i,name:String(item.recipeName||'Producto'),price:Number(item.unitPrice||0),notes:String(item.notes||''),isPromo:item.itemType==='promotion'});return units;}
+function openSplit(){if(!active()?.items?.length)return alert('Agrega productos antes de dividir.');$('v304-split-box').hidden=false;$('v304-discount-box').hidden=true;
+ $('v304-split-mode').value=splitMode;$('v304-split-count').value=splitCount;renderSplit();$('v304-split-box').scrollIntoView({behavior:'smooth',block:'start'});}
+function closeSplit(){$('v304-split-box').hidden=true;}
+function setMode(mode){splitMode=['people','products','amount'].includes(mode)?mode:'people';splitAssignments={};renderSplit();}
+function setCount(v){const n=Number(v);if(!Number.isInteger(n)||n<2||n>20){alert('Debes seleccionar entre 2 y 20 cuentas.');$('v304-split-count').value=splitCount;return;}splitCount=n;splitAssignments={};renderSplit();}
+function assign(key,value){const n=Number(value);if(n>=0&&n<splitCount)splitAssignments[key]=n;renderSplit(false);}
+function amountChange(index,value){splitAssignments['amount:'+index]=value;renderSplit(false);}
+function computeSplit(){const o=active();if(!o)throw Error('Mesa sin comanda');const grand=total(o),units=splitItems(o),groups=Array.from({length:splitCount},()=>({lines:[],base:0,pay:0}));
+ if(splitMode==='amount'){
+ let used=0;for(let i=0;i<splitCount-1;i++){const v=Number(splitAssignments['amount:'+i]||0);if(!Number.isFinite(v)||v<0||!Number.isInteger(v))throw Error('Los montos deben ser valores enteros positivos o cero.');groups[i].pay=v;used+=v;}
+ if(used>grand)throw Error('La suma de los montos supera el total.');groups[splitCount-1].pay=grand-used;
+ return {groups,grand,units};
+ }
+ units.forEach((u,i)=>{const g=splitMode==='products'?Number(splitAssignments[u.key]??(i%splitCount)):i%splitCount;const idx=Number.isInteger(g)&&g>=0&&g<splitCount?g:0;groups[idx].lines.push(u);groups[idx].base+=u.price;});
+ const nominal=groups.reduce((s,g)=>s+g.base,0);let allocated=0;
+ groups.forEach((g,i)=>{g.pay=i===groups.length-1?grand-allocated:nominal>0?Math.round(grand*g.base/nominal):0;allocated+=g.pay;});
+ // Si la última cuenta no tiene productos, el resto se distribuye en cuentas existentes.
+ if(groups.at(-1)?.pay<0){let residual=grand;groups.forEach((g,i)=>{g.pay=i===groups.length-1?residual:Math.floor(grand*g.base/Math.max(1,nominal));residual-=g.pay;});}
+ return {groups,grand,units};
+}
+function renderSplit(buildInputs=true){const root=$('v304-split-box');if(!root||root.hidden)return;const o=active();if(!o)return;
+ const form=$('v304-split-inputs'),result=$('v304-split-result');if(buildInputs){let html='';
+ if(splitMode==='products')html='<p class="v304-mini">Asigna cada unidad o promoción completa a una cuenta. Las promociones no se dividen internamente.</p><div class="v304-split-units">'+splitItems(o).map((u,i)=>`<div class="v304-split-unit"><div><strong>${esc(u.name)}</strong> · ${money(u.price)} ${u.isPromo?'(promo completa)':''}</div><select onchange="kucheV304.assign('${esc(u.key)}',this.value)">${Array.from({length:splitCount},(_,j)=>`<option value="${j}" ${Number(splitAssignments[u.key]??(i%splitCount))===j?'selected':''}>Cuenta ${j+1}</option>`).join('')}</select></div>`).join('')+'</div>';
+ if(splitMode==='amount')html='<p class="v304-mini">Escribe el monto de cada cuenta. La última recibe el saldo restante.</p><div class="v304-split-units">'+Array.from({length:splitCount-1},(_,i)=>`<label>Cuenta ${i+1}: $ <input type="number" min="0" step="1" value="${esc(splitAssignments['amount:'+i]??0)}" oninput="kucheV304.amountChange(${i},this.value)"></label>`).join('')+'</div>';
+ if(splitMode==='people')html='<p class="v304-mini">Los productos se distribuyen alternadamente entre las cuentas. Puedes usar «Por productos» para elegir quién paga cada uno.</p>';
+ form.innerHTML=html;
+ }
+ try{const {groups,grand}=computeSplit();result.innerHTML=groups.map((g,i)=>`<div class="v304-split-account"><strong>Cuenta ${i+1}</strong>${splitMode!=='amount'?(g.lines.map(u=>`<div class="v304-split-line"><span>${esc(u.name)}</span><span>${money(u.price)}</span></div>`).join('')||'<div class="v304-mini">Sin productos asignados</div>'):''}<div class="v304-split-line"><span><strong>Total asignado (con descuento prorrateado)</strong></span><strong>${money(g.pay)}</strong></div><div class="v304-split-line"><span>Propina sugerida 10 % (opcional)</span><span>${money(g.pay*.1)}</span></div></div>`).join('')+`<p class="v304-summary">Total de la mesa: ${money(grand)} · Total distribuido: ${money(groups.reduce((s,g)=>s+g.pay,0))}</p>`;
+ }catch(e){result.innerHTML='<p class="v304-warning">'+esc(e.message||e)+'</p>';}
+}
+function printSplit(){let data;try{data=computeSplit();}catch(e){return alert(e.message||String(e));}
+ const o=active();if(!o)return;const win=window.open('','_blank','width=440,height=740');if(!win)return alert('El navegador bloqueó la impresión.');
+ const sections=data.groups.map((g,i)=>`<section style="page-break-after:always;padding:12px 0;border-bottom:1px dashed"><h2>Cuenta ${i+1} de ${splitCount} · ${esc(o.tableName)}</h2><p>Atiende ${esc(o.workerName||'Equipo')} · ${new Date().toLocaleString('es-CL')}</p>${(splitMode==='amount'?'<p>División por importe</p>':g.lines.map(u=>`<div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(u.name)}</span><span>${money(u.price)}</span></div>`).join(''))}<hr><p><strong>Total asignado: ${money(g.pay)}</strong></p><p>Propina sugerida (10%, voluntaria): ${money(g.pay*.1)}</p></section>`).join('');
+ win.document.write('<!doctype html><html lang="es"><head><meta charset="utf-8"><title>División informativa</title><style>body{font:13px Arial,sans-serif;max-width:390px;margin:auto;padding:12px}h2{font-size:17px}@media print{section{page-break-after:always}}</style></head><body><p><strong>VISTA PREVIA — NO PAGADA. NO ES BOLETA TRIBUTARIA.</strong></p>'+sections+'</body></html>');win.document.close();win.focus();win.print();}
+function refresh(){if(typeof window.renderPOS==='function')window.renderPOS();else render();}
+function rewire(){const p=page();if(!p)return;
+ const send=p.querySelector('.pos-order-actions [data-v304-send]');if(send){send.removeAttribute('onclick');send.onclick=()=>window.kucheV304.send();send.textContent='Enviar pedido';}
+}
+function start(){install();if(!page())return;
+ const prevRender=window.renderPOS;if(typeof prevRender==='function'&&!prevRender.__v304){const wrapper=function(...args){const r=prevRender.apply(this,args);rewire();render();return r;};wrapper.__v304=true;window.renderPOS=wrapper;}
+ const prevOpen=window.showPage;if(typeof prevOpen==='function'&&!prevOpen.__v304){const wrapper=function(id,...args){const r=prevOpen.call(this,id,...args);if(id==='commandas')home();return r;};wrapper.__v304=true;window.showPage=wrapper;}
+ const prevTable=window.renderPOSTables;if(typeof prevTable==='function'&&!prevTable.__v304){const wrapper=function(...args){const r=prevTable.apply(this,args);render();return r;};wrapper.__v304=true;window.renderPOSTables=wrapper;}
+ // Sincroniza el monto de un canje con la precuenta y evita sumar descuentos incompatibles.
+ const originalRedeem=window.v19SelectReward;
+ if(typeof originalRedeem==='function'&&!originalRedeem.__v304){const wrapped=function(...args){const o=active();if(o?.v304Discount){if(!confirm('Ya hay un descuento manual. ¿Reemplazarlo por el canje de puntos?'))return;
+ o.discount=0;o.v304Discount=null;if(typeof savePOSOrders==='function')savePOSOrders();}
+ const result=originalRedeem.apply(this,args);if(o?.pendingReward){o.discount=Math.min(sub(o),Number(o.pendingReward.discount)||0);if(typeof savePOSOrders==='function')savePOSOrders();render();}
+ return result;};wrapped.__v304=true;window.v19SelectReward=wrapped;}
+ const originalClear=window.v19ClearReward;
+ if(typeof originalClear==='function'&&!originalClear.__v304){const wrapped=function(...args){const o=active();const was=!!o?.pendingReward;const result=originalClear.apply(this,args);if(was&&o){o.discount=0;if(typeof savePOSOrders==='function')savePOSOrders();render();}return result;};wrapped.__v304=true;window.v19ClearReward=wrapped;}
+ // Iniciar en la vista de mesas incluso después de recargar la página.
+ if(page().classList.contains('active'))home();else{page().classList.add('v304-home');render();}
+}
+window.kucheV304={home,selectTable,refresh,render,setType,focusCatalog,shortcut,help,transfer,send,openDiscount,applyDiscount,clearDiscount,prebill,payment,openSplit,closeSplit,splitMode:setMode,splitCount:setCount,assign,amountChange,renderSplit,printSplit};
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+})();
+</script>
+
+</body>
+</html>
