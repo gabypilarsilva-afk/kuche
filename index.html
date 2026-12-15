@@ -25041,5 +25041,240 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 })();
 </script>
 
+<style id="kuche-v307-styles">
+/* V30.7: fichas individuales por hamburguesa en cada promoción */
+.v307-unit{margin-top:9px;border:1px solid #dbe5df;border-radius:11px;padding:12px;background:#f9fbf9;color:#193f31;min-width:0}
+.v307-unit-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:8px}
+.v307-unit-head strong{font-size:12px}.v307-unit-head span,.v307-hint{font-size:11px;color:#67786e}
+.v307-details{border:1px solid #dfe8e2;background:white;border-radius:9px;margin:7px 0;padding:8px 10px}
+.v307-details summary{font-size:12px;font-weight:700;cursor:pointer;list-style-position:inside}
+.v307-ingredient-list,.v307-extra-list{margin-top:10px;display:grid;gap:7px;max-height:280px;overflow-y:auto}
+.v307-ingredient{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;padding:7px 5px;border-bottom:1px solid #edf1ee}
+.v307-check{display:flex;align-items:center;gap:8px;font-size:12px;color:#254336;cursor:pointer}.v307-check input{width:auto}
+.v307-swap{max-width:250px;min-width:175px;font-size:11px}
+.v307-extra{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:12px;padding:4px 0}
+.v307-extra small{display:block;color:#78877e;font-size:10px;margin-top:3px}
+.v307-extra input{max-width:77px;flex-shrink:0;text-align:center}
+.v307-note-label{display:block;margin-top:10px;font-size:11px;font-weight:700}
+.v307-note-label input{margin-top:5px;font-size:12px}
+.v307-unit-total{font-size:11px;font-weight:700;margin-top:8px}
+.v307-total-note{margin-top:6px;padding-top:7px;border-top:1px solid #d9e1dc;font-weight:700}
+.v307-fixed-grid{margin-top:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}
+.promo-customizer-slots>.field{min-width:0}
+@media(max-width:680px){.v307-unit-head{display:block}.v307-unit-head span{display:block}.v307-swap{width:100%;max-width:none}}
+
+</style>
+<script id="kuche-v307-script">
+/* KÜCHE V30.7 — Personalización por unidad en promociones.
+   Compatible con POS V30.6. Cada unidad se conserva como componente separado:
+   modificaciones, extras y observaciones viajan a cocina e inventario. */
+(function(){
+ 'use strict';
+ const $=id=>document.getElementById(id);
+ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const money=n=>'$'+Math.round(Number(n)||0).toLocaleString('es-CL');
+ const n=v=>Number.isFinite(Number(v))?Number(v):0;
+ const asKey=v=>String(v??'');
+ const iso=()=>new Date().toISOString();
+ const snapshot=v=>JSON.parse(JSON.stringify(v));
+ const extraList=r=>typeof kucheV172ExtrasForRecipe==='function'?kucheV172ExtrasForRecipe(r):Array.isArray(r?.extras)?r.extras:[];
+ const enabledIngredient=ing=>ing && n(ing.quantity)>0;
+ const recipeById=id=>recipes.find(x=>asKey(x.id)===asKey(id));
+ const validExtras=r=>{const seen=new Set();return extraList(r).filter(e=>{
+   if(e.active===false||!e.productId||!(n(e.quantity)>0))return false;
+   const key=asKey(e.id||`${e.productId}|${e.label}`);if(seen.has(key))return false;seen.add(key);return true;
+ });};
+ let editingParent=null;
+ function unitData(key){return editingParent?.components?.find(c=>asKey(c.slotKey)===key)||null;}
+ function unitHTML(key,recipe,old){
+   const saved=old?.modifiers||{};
+   const removed=new Set((saved.removed||[]).map(x=>asKey(x.productId)));
+   const swaps=(saved.ingredientSwaps||[]);
+   const extras=validExtras(recipe);
+   const ingredients=(recipe.ingredients||[]).filter(enabledIngredient);
+   const removeHTML=ingredients.length?ingredients.map(ing=>{
+     const opts=(ing.showIngredientSwapToWaiter? (ing.ingredientSubstitutions||ing.substitutions||[]):[]).filter(a=>a?.productId&&n(a.quantity)>0);
+     const existing=swaps.find(x=>asKey(x.sourceProductId)===asKey(ing.productId));
+     return `<div class="v307-ingredient" data-source="${esc(ing.productId)}">
+       <label class="v307-check"><input class="v307-remove" type="checkbox" value="${esc(ing.productId)}" ${removed.has(asKey(ing.productId))?'checked':''}> SIN ${esc(ing.productName||'ingrediente')}</label>
+       ${opts.length?`<select class="v307-swap" data-from="${esc(ing.productId)}" aria-label="Cambiar ${esc(ing.productName)}"><option value="">Mantener ingrediente</option>${opts.map((a,i)=>`<option value="${i}" ${existing&&asKey(existing.targetProductId)===asKey(a.productId)?'selected':''}>Cambiar por ${esc(a.productName||inventory.find(p=>asKey(p.id)===asKey(a.productId))?.name||'alternativa')}</option>`).join('')}</select>`:''}
+       </div>`;
+   }).join(''):'<p class="v307-hint">Esta preparación no tiene ingredientes individuales configurados.</p>';
+   const extraHTML=extras.map((e,i)=>{
+     const original=n(e.quantity);const previous=(saved.extras||[]).find(x=>asKey(x.id||x.productId)===asKey(e.id||e.productId));
+     const previousCount=previous?(Number.isFinite(n(previous.extraCount))&&n(previous.extraCount)>0?n(previous.extraCount):Math.max(1,Math.round(n(previous.quantity)/original))):0;
+     return `<label class="v307-extra"><span>${esc(e.label||e.productName)} <small>${money(e.price||0)} c/u</small></span><input class="v307-extra-qty" type="number" min="0" max="10" step="1" data-extra-index="${i}" value="${Math.min(10,previousCount)}" aria-label="Cantidad de ${esc(e.label||e.productName)}"></label>`;
+   }).join('');
+   const note=old?.modifiers?.note??old?.notes??'';
+   return `<div class="v307-unit" data-slot-key="${esc(key)}" data-recipe-id="${esc(recipe.id)}">
+      <div class="v307-unit-head"><strong>${esc(recipe.name)}</strong><span>Personalizar esta unidad</span></div>
+      <details class="v307-details"><summary>Quitar o sustituir ingredientes</summary><div class="v307-ingredient-list">${removeHTML}</div></details>
+      <details class="v307-details"><summary>Agregar extras (${extras.length} disponibles)</summary><div class="v307-extra-list">${extraHTML||'<p class="v307-hint">No hay extras habilitados para esta preparación.</p>'}</div></details>
+      <label class="v307-note-label">Observación para esta unidad<input class="v307-note" maxlength="300" placeholder="Ej. salsa aparte" value="${esc(note)}"></label>
+      <div class="v307-unit-total" aria-live="polite">Sin recargos</div>
+    </div>`;
+ }
+ function renderUnits(){
+   const host=$('promoCustomizerGroups');if(!host||!host.closest('.open'))return;
+   host.querySelectorAll('.promoCustomizerSelect').forEach(select=>{
+     const key='choice:'+asKey(select.dataset.groupId)+':'+asKey(select.dataset.slot);
+     const field=select.closest('.field');if(!field)return;
+     const previous=field.querySelector('.v307-unit');const recipe=recipeById(select.value);
+     if(!recipe){previous?.remove();return;}
+     if(previous&&asKey(previous.dataset.recipeId)===asKey(recipe.id))return;
+     const old=unitData(key);
+     previous?.remove();select.insertAdjacentHTML('afterend',unitHTML(key,recipe,old&&asKey(old.recipeId)===asKey(recipe.id)?old:null));
+   });
+   const fixed=$('promoCustomizerFixed');if(fixed&&fixed.style.display!=='none'){
+     const promo=getPromotionById(activePromoCustomizerId);if(!promo)return;
+     let grid=fixed.querySelector('.v307-fixed-grid');if(!grid){grid=document.createElement('div');grid.className='v307-fixed-grid';fixed.appendChild(grid);}
+     const parts=[];getPromotionComponents(promo).forEach((c,i)=>{
+       const r=recipeById(c.recipeId);if(!r)return;
+       for(let j=0;j<Math.max(0,Math.floor(n(c.quantity)));j++){
+         const key=`fixed:${i}:${j}`;parts.push(`<div class="v307-fixed-slot" data-fixed-slot="${esc(key)}"></div>`);
+       }
+     });
+     if(grid.children.length!==parts.length){grid.innerHTML=parts.join('');}
+     let ix=0;getPromotionComponents(promo).forEach((c,i)=>{
+       const recipe=recipeById(c.recipeId);if(!recipe)return;
+       for(let j=0;j<Math.max(0,Math.floor(n(c.quantity)));j++){
+         const slot=grid.children[ix++];if(!slot||slot.querySelector('.v307-unit'))continue;
+         const key=`fixed:${i}:${j}`;slot.innerHTML=unitHTML(key,recipe,unitData(key));
+       }
+     });
+   }
+   updateUnitTotals();
+ }
+ function readUnit(key,r){
+   const root=[...document.querySelectorAll('#promoCustomizerPanel .v307-unit')].find(x=>x.dataset.slotKey===key);
+   if(!root)return {removed:[],extras:[],ingredientSwaps:[],note:''};
+   const alternatives=(r.ingredients||[]).filter(enabledIngredient);
+   const ingredientSwaps=[];
+   root.querySelectorAll('.v307-swap').forEach(sel=>{
+     if(sel.value==='')return;
+     const ing=alternatives.find(x=>asKey(x.productId)===asKey(sel.dataset.from));
+     const alt=(ing?.ingredientSubstitutions||ing?.substitutions||[])[Number(sel.value)];
+     if(!ing||!alt||!alt.productId)return;
+     ingredientSwaps.push({sourceProductId:ing.productId,sourceName:ing.productName,sourceQuantity:n(ing.quantity),sourceUnit:ing.recipeUnit||ing.unit,targetProductId:alt.productId,targetName:alt.productName||inventory.find(p=>asKey(p.id)===asKey(alt.productId))?.name||'Ingrediente',targetQuantity:n(alt.quantity),targetUnit:alt.unit,price:n(alt.price||0)});
+   });
+   const swapSource=new Set(ingredientSwaps.map(x=>asKey(x.sourceProductId)));
+   const removed=[...root.querySelectorAll('.v307-remove:checked')].filter(x=>!swapSource.has(asKey(x.value))).map(x=>({productId:x.value,label:alternatives.find(i=>asKey(i.productId)===asKey(x.value))?.productName||'Ingrediente'}));
+   const opts=validExtras(r);
+   const extras=[...root.querySelectorAll('.v307-extra-qty')].map(x=>{
+     const count=Math.min(10,Math.max(0,Math.floor(n(x.value))));const e=opts[Number(x.dataset.extraIndex)];
+     if(!e||!count)return null;
+     return {...snapshot(e),extraCount:count,quantity:n(e.quantity)*count,price:n(e.price)*count,prepMinutesDelta:n(e.prepMinutesDelta)*count};
+   }).filter(Boolean);
+   return {removed,extras,ingredientSwaps,note:String(root.querySelector('.v307-note')?.value||'').trim()};
+ }
+ function extraGross(component){const m=component?.modifiers||{};return (m.extras||[]).reduce((s,e)=>s+n(e.price),0)+(m.ingredientSwaps||[]).reduce((s,e)=>s+n(e.price),0);}
+ function updateUnitTotals(){
+   document.querySelectorAll('#promoCustomizerPanel .v307-unit').forEach(root=>{
+     const r=recipeById(root.dataset.recipeId);if(!r)return;const cost=extraGross({modifiers:readUnit(root.dataset.slotKey,r)});
+     const total=root.querySelector('.v307-unit-total');if(total)total.textContent=cost?'Recargo para esta unidad: +'+money(cost):'Sin recargos';
+   });
+ }
+ const priorOpen=window.openPromotionCustomizer;
+ if(typeof priorOpen==='function')window.openPromotionCustomizer=function(promoId,editId){
+   const order=getActivePOSOrder();editingParent=editId?(order?.items||[]).find(x=>asKey(x.id)===asKey(editId)):null;
+   const result=priorOpen.apply(this,arguments);renderUnits();return result;
+ };
+ const priorClose=window.closePromotionCustomizer;
+ if(typeof priorClose==='function')window.closePromotionCustomizer=function(){editingParent=null;return priorClose.apply(this,arguments);};
+ const priorAvailability=window.updatePromotionCustomizerAvailability;
+ if(typeof priorAvailability==='function')window.updatePromotionCustomizerAvailability=function(){
+   renderUnits();const result=priorAvailability.apply(this,arguments);
+   const data=window.collectPromoCustomizerSelection();const box=$('promoCustomizerAvailability');if(data&&!data.incomplete&&box){
+     const total=(data.components||[]).reduce((s,x)=>s+extraGross(x),0);
+     const note=document.createElement('div');note.className='v307-total-note';note.textContent=`Precio de promoción: ${money(getPromotionById(activePromoCustomizerId)?.price||0)} + extras: ${money(total)} = ${money(n(getPromotionById(activePromoCustomizerId)?.price)+total)}.`;
+     box.appendChild(note);
+   }
+   updateUnitTotals();return result;
+ };
+ // Update any per-unit modifier without closing the promotion and without altering other units.
+ $('promoCustomizerPanel')?.addEventListener('input',e=>{
+   if(e.target.closest('.v307-unit')){updateUnitTotals();window.updatePromotionCustomizerAvailability();}
+ });
+ $('promoCustomizerPanel')?.addEventListener('change',e=>{
+   if(e.target.matches('.promoCustomizerSelect')){renderUnits();window.updatePromotionCustomizerAvailability();}
+   else if(e.target.closest('.v307-unit')){updateUnitTotals();window.updatePromotionCustomizerAvailability();}
+ });
+ // Do not merge identical recipes: 1x Yoshi + tocino and 1x Yoshi sin cebolla are distinct kitchen lines.
+ window.collectPromoCustomizerSelection=function(){
+   const promo=getPromotionById(activePromoCustomizerId);if(!promo)return null;
+   const components=[],selectionGroups=[];
+   getPromotionComponents(promo).forEach((c,i)=>{
+     const r=recipeById(c.recipeId);if(!r)return;
+     for(let j=0;j<Math.max(0,Math.floor(n(c.quantity)));j++){
+       const key=`fixed:${i}:${j}`;components.push({slotKey:key,recipeId:r.id,recipeName:r.name,quantity:1,station:getRecipeStation(r),modifiers:readUnit(key,r)});
+     }
+   });
+   for(const g of getPromotionChoiceGroups(promo)){
+     const sels=[...document.querySelectorAll('.promoCustomizerSelect')].filter(x=>asKey(x.dataset.groupId)===asKey(g.id));
+     if(sels.length!==Math.max(1,n(g.choose))||sels.some(x=>!x.value))return {incomplete:true};
+     selectionGroups.push({groupId:g.id,groupName:g.name,selections:sels.map(x=>x.value)});
+     for(const select of sels){const r=recipeById(select.value);if(!r)return {incomplete:true};const key=`choice:${asKey(g.id)}:${asKey(select.dataset.slot)}`;
+       components.push({slotKey:key,recipeId:r.id,recipeName:r.name,quantity:1,station:getRecipeStation(r),modifiers:readUnit(key,r)});
+     }
+   }
+   return {incomplete:false,components,selectionGroups};
+ };
+ // Promotion availability now includes exclusions and extras. Never mark a missing item as sufficient stock.
+ window.getComponentSnapshotAvailability=function(components,excludeParentId=null){
+   const fake={items:(components||[]).map(c=>({recipeId:c.recipeId,quantity:n(c.quantity),modifiers:c.modifiers||{},commercialOnly:false}))};
+   const needs=typeof opsFinalDesiredPOSConsumptions==='function'?opsFinalDesiredPOSConsumptions(fake):[];
+   const committed=typeof getCommittedByProductExcludingPromo==='function'?getCommittedByProductExcludingPromo(excludeParentId):{};
+   const shortage=[],low=[];
+   for(const need of needs){const p=inventory.find(x=>asKey(x.id)===asKey(need.productId));const free=p?n(p.quantity)-n(committed[p.id]):0;
+     if(!p||free+1e-9<n(need.quantity))shortage.push({name:need.productName||p?.name||'Insumo',needed:n(need.quantity),free});
+     else if(free-n(need.quantity)<=n(p.minimum))low.push({name:need.productName||p.name,freeAfter:free-n(need.quantity)});
+   }
+   return {status:shortage.length?'out':low.length?'low':'ok',shortage,low};
+ };
+ // Sync every component to the same KDS data model and the same inventory modifier engine as standalone recipes.
+ const priorSync=window.syncPromotionChildren;
+ if(typeof priorSync==='function')window.syncPromotionChildren=function(order,parent,resetSent=false){
+   const result=priorSync.apply(this,arguments);(parent.components||[]).forEach((c,index)=>{
+     const key=asKey(c.recipeId)+'|'+index;const child=getPromoChildren(order,parent.id).find(x=>asKey(x.componentKey)===key);
+     if(!child)return;
+     const mods=snapshot(c.modifiers||{removed:[],extras:[],ingredientSwaps:[],note:''});child.modifiers=mods;
+     child.selectionSummary={modifiers:mods};
+     const pieces=[];if(mods.removed?.length)pieces.push('SIN '+mods.removed.map(x=>x.label).join(', '));
+     if(mods.ingredientSwaps?.length)pieces.push('CAMBIAR '+mods.ingredientSwaps.map(x=>x.sourceName+' POR '+x.targetName).join(', '));
+     if(mods.extras?.length)pieces.push('EXTRA '+mods.extras.map(x=>(n(x.extraCount)>1?n(x.extraCount)+'× ':'')+x.label).join(', '));
+     if(mods.note)pieces.push(mods.note);
+     child.notes=pieces.join(' · ');child.unitPrice=0;child.targetMinutes=n(recipeById(c.recipeId)?.serviceTargetMinutes||10)+(mods.extras||[]).reduce((a,e)=>a+n(e.prepMinutesDelta),0);
+     child.promoNote=parent.notes||'';
+   });return result;
+ };
+ const priorConfirm=window.confirmPromotionCustomizer;
+ if(typeof priorConfirm==='function')window.confirmPromotionCustomizer=function(){
+   const order=getActivePOSOrder(),promo=getPromotionById(activePromoCustomizerId);if(!order||!promo)return;
+   const targetId=activePromoCustomizerEditItemId;
+   if(targetId){const parent=(order.items||[]).find(x=>asKey(x.id)===asKey(targetId));if(parent&&getPromoChildren(order,parent.id).some(c=>c.kdsStatus&&c.kdsStatus!=='draft')){
+     alert('Esta promoción ya fue enviada a cocina. Para corregir sus ingredientes, registra una corrección supervisada en lugar de reenviar la comanda automáticamente.');return;
+   }}
+   const data=window.collectPromoCustomizerSelection();if(!data||data.incomplete){alert('Completa las elecciones de la promoción.');return;}
+   const before=new Set((order.items||[]).map(x=>asKey(x.id)));
+   const result=priorConfirm.apply(this,arguments);
+   const parent=targetId?(order.items||[]).find(x=>asKey(x.id)===asKey(targetId)):(order.items||[]).find(x=>x.itemType==='promotion'&&!before.has(asKey(x.id)));
+   if(parent&&parent.customizable){
+     // Preserve the existing platform's price surcharge without charging components twice.
+     const originalPrice=n(promo.price);const platform=order.serviceType==='platform';const uplift=platform?Math.round(originalPrice*(1+n(order.platformSurchargePct)/100)):originalPrice;
+     parent.unitPrice=uplift+data.components.reduce((sum,c)=>sum+extraGross(c),0);
+     parent.promotionExtrasGross=data.components.reduce((sum,c)=>sum+extraGross(c),0);
+     parent.platformPrice=platform||!!parent.platformPrice;
+     parent.components=snapshot(data.components);parent.choiceSummary=data.components.filter(c=>String(c.slotKey).startsWith('choice:')).map(c=>{
+       const m=c.modifiers||{};const notes=[...(m.removed||[]).map(x=>'SIN '+x.label),...(m.extras||[]).map(x=>'+'+(n(x.extraCount)||1)+' '+x.label),...(m.ingredientSwaps||[]).map(x=>'CAMBIAR '+x.sourceName+' POR '+x.targetName)].join(', ');
+       return c.recipeName+(notes?' ('+notes+')':'');
+     }).join(' · ');
+     savePOSOrders();renderPOS();renderKDS();
+   }
+   return result;
+ };
+ window.KucheV307={renderUnits,readUnit,extraGross,version:'30.7'};
+})();
+
+</script>
 </body>
 </html>
