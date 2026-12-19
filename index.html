@@ -25519,73 +25519,71 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   window.addEventListener("load",install,{once:true});
 })();
 </script>
-
-<script id="kuche-login-runtime-guard">
+<script id="kuche-v209-recovery-fix">
 (function(){
-  "use strict";
-  function loginMessage(message){
-    var box=document.getElementById("loginError");
-    if(box){
-      box.textContent=message;
-      box.style.display="block";
-      box.style.background="";
-      box.style.color="";
-    }
-  }
-  function bridgeLogin(){
-    var button=document.getElementById("loginSubmitButton");
-    if(button){
-      button.type="button";
-      button.disabled=false;
-      button.onclick=function(ev){
-        if(ev)ev.preventDefault();
-        button.disabled=true;
-        loginMessage("Conectando con KÜCHE…");
-        Promise.resolve().then(function(){
-          if(typeof window.loginKuche!=="function"){
-            throw new Error("La función de ingreso no quedó disponible al cargar el sistema.");
-          }
-          return window.loginKuche();
-        }).catch(function(err){
-          console.error("[KÜCHE] Error al ingresar:",err);
-          loginMessage("No se pudo iniciar el ingreso. "+(err&&err.message?err.message:"Revisa la conexión y vuelve a intentar."));
-        }).finally(function(){
-          button.disabled=false;
-        });
-      };
-    }
-  }
-
-  // Las declaraciones de funciones de scripts clásicos son globales; exponerla
-  // explícitamente evita depender de la resolución implícita del onclick HTML.
-  try{
-    if(typeof loginKuche==="function") window.loginKuche=loginKuche;
-  }catch(err){
-    console.error("[KÜCHE] No se pudo enlazar loginKuche:",err);
-  }
-
-  if(document.readyState==="loading"){
-    document.addEventListener("DOMContentLoaded",bridgeLogin,{once:true});
-  }else{
-    bridgeLogin();
-  }
-
-  window.addEventListener("error",function(ev){
-    console.error("[KÜCHE] Error JavaScript:",ev.error||ev.message);
-    var overlay=document.getElementById("loginOverlay");
-    if(overlay && !overlay.classList.contains("hidden")){
-      loginMessage("Se produjo un error al cargar el sistema. Actualiza la página; si continúa, revisa la consola del navegador.");
-    }
-  });
-  window.addEventListener("unhandledrejection",function(ev){
-    console.error("[KÜCHE] Promesa rechazada:",ev.reason);
-    var overlay=document.getElementById("loginOverlay");
-    if(overlay && !overlay.classList.contains("hidden")){
-      loginMessage("Falló una operación de inicio de sesión. "+(ev.reason&&ev.reason.message?ev.reason.message:"Revisa la conexión."));
-    }
-  });
+"use strict";
+const norm=v=>String(v??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase().replace(/\s+/g," ");
+function resolveIngredient(ing){
+ if(!ing)return null;
+ let p=(inventory||[]).find(x=>String(x.id)===String(ing.productId));
+ if(p)return p;
+ const name=norm(ing.productName||ing.name||ing.ingredientName);
+ if(!name)return null;
+ const matches=(inventory||[]).filter(x=>norm(x.name)===name && x.active!==false);
+ if(!matches.length)return null;
+ // Prefer an ordinary raw ingredient over a prepared product when names collide.
+ return matches.find(x=>x.inventoryKind!=="prepared"&&x.inventoryClass!=="prepared")||matches[0];
+}
+function restoreRecipeRows(){
+ const rows=[...document.querySelectorAll("#recipeIngredients .recipe-row")];
+ rows.forEach((row,index)=>{
+  const ing=(recipes||[]).find(r=>String(r.id)===String(editingRecipeId))?.ingredients?.[index];
+  if(!ing)return;
+  const sel=row.querySelector(".recipeIngredientSelect");
+  if(!sel)return;
+  let p=resolveIngredient(ing);
+  if(!p)return;
+  // Keep the stored identifier when valid; otherwise reconnect to the existing catalog item.
+  if(String(sel.value)!==String(p.id))sel.value=String(p.id);
+  const qty=row.querySelector(".recipeIngredientQuantity");if(qty&&(!qty.value||Number(qty.value)!==Number(ing.quantity)))qty.value=String(ing.quantity??"");
+  const unit=row.querySelector(".recipeIngredientUnit");
+  if(unit){unit.value=ing.recipeUnit||ing.unit||unit.value;}
+  const mode=row.querySelector(".recipeIngredientMode");if(mode)mode.value=ing.consumptionMode||ing.mode||mode.value;
+  sel.dispatchEvent(new Event("change",{bubbles:true}));
+ });
+ if(typeof calculateRecipe==="function")calculateRecipe();
+}
+const oldEdit=window.editRecipe;
+if(typeof oldEdit==="function")window.editRecipe=function(id){const out=oldEdit.apply(this,arguments);restoreRecipeRows();return out};
+const oldAdd=window.addRecipeIngredient;
+if(typeof oldAdd==="function")window.addRecipeIngredient=function(existing=null){
+ const repaired=existing?{...existing}:existing;
+ if(repaired){const p=resolveIngredient(repaired);if(p){repaired.productId=p.id;repaired.productName=p.name;}}
+ return oldAdd.call(this,repaired);
+};
+const oldCalc=window.calculateSavedRecipe;
+if(typeof oldCalc==="function")window.calculateSavedRecipe=function(recipe){
+ if(recipe&&Array.isArray(recipe.ingredients)){
+  recipe.ingredients.forEach(ing=>{const p=resolveIngredient(ing);if(p){ing.productId=p.id;ing.productName=p.name;}});
+ }
+ return oldCalc.apply(this,arguments);
+};
+// Daily inventory: hide repeated rows representing the same base recipe without deleting or merging data.
+function dedupeDailyPreparedRows(){
+ const root=document.getElementById("dailyInventoryLines");if(!root)return;
+ const seen=new Set();
+ [...root.querySelectorAll(".count-line")].forEach(row=>{
+  const hidden=row.querySelector("input[data-product]");const id=hidden?.dataset.product;
+  const p=(inventory||[]).find(x=>String(x.id)===String(id));
+  if(!p||!(p.inventoryKind==="prepared"||p.inventoryClass==="prepared"))return;
+  const key=p.sourceRecipeId!=null?"recipe:"+String(p.sourceRecipeId):"name:"+norm(p.name);
+  if(seen.has(key))row.remove();else seen.add(key);
+ });
+}
+const oldCount=window.kucheV171RenderCountPage;
+if(typeof oldCount==="function")window.kucheV171RenderCountPage=function(mode){const out=oldCount.apply(this,arguments);if(mode==="daily")dedupeDailyPreparedRows();return out};
+window.__kucheV209Recovery={resolveIngredient,restoreRecipeRows,dedupeDailyPreparedRows};
 })();
 </script>
-
 </body>
 </html>
