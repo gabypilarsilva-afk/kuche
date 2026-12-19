@@ -12192,67 +12192,7 @@ function printCurrentPOSOrder(station){const order=getActivePOSOrder();if(!order
 </div>
 
 
-<!-- KUCHE V30.13: enlace robusto de acciones de recetas -->
-<script id="kuche-v3013-recipe-actions">
-(function(){
-  "use strict";
-  function getRecipes(){ try { return Array.isArray(window.recipes) ? window.recipes : (typeof recipes!="undefined" && Array.isArray(recipes) ? recipes : []); } catch(e){ return []; } }
-  function bindCardIds(){
-    const host=document.getElementById("recipeList");
-    if(!host)return;
-    const all=getRecipes();
-    const q=(document.getElementById("recipeSearch")?.value||"").trim().toLocaleLowerCase("es");
-    const visible=all.filter(r=>String(r.name||"").toLocaleLowerCase("es").includes(q));
-    host.querySelectorAll(".recipe-card").forEach((card,index)=>{
-      const name=card.querySelector(".recipe-card-header h3")?.textContent?.trim()||"";
-      let r=visible[index];
-      if(!r || String(r.name||"").trim()!==name){
-        const matches=visible.filter(x=>String(x.name||"").trim()===name);
-        if(matches.length===1)r=matches[0];
-      }
-      if(r){card.dataset.kucheRecipeId=String(r.id);}
-      card.querySelectorAll(".recipe-card-footer button").forEach((b,i)=>{
-        b.type="button";
-        b.dataset.kucheRecipeAction=i===0?"edit":"delete";
-        if(r)b.dataset.kucheRecipeId=String(r.id);
-      });
-    });
-  }
-  function install(){
-    const host=document.getElementById("recipeList");
-    if(!host)return;
-    if(typeof window.renderRecipes==="function"&&!window.renderRecipes.__kucheV3013){
-      const prior=window.renderRecipes;
-      const wrapped=function(){const out=prior.apply(this,arguments);try{bindCardIds();}catch(e){console.error("KÜCHE V30.13: no se pudieron enlazar las recetas",e);}return out;};
-      wrapped.__kucheV3013=true;window.renderRecipes=wrapped;
-    }
-    bindCardIds();
-    if(document.__kucheV3013Click)return;
-    document.__kucheV3013Click=true;
-    document.addEventListener("click",function(ev){
-      const button=ev.target?.closest?.("#recipeList .recipe-card-footer button");
-      if(!button)return;
-      ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
-      const card=button.closest(".recipe-card"),id=button.dataset.kucheRecipeId||card?.dataset.kucheRecipeId;
-      if(id==null||id===""){alert("No pude identificar esta receta. Actualiza la lista e inténtalo nuevamente.");return;}
-      const action=button.dataset.kucheRecipeAction || ([...button.parentElement.querySelectorAll("button")].indexOf(button)===0?"edit":"delete");
-      try{
-        if(action==="edit"){
-          if(typeof window.editRecipe!=="function"){alert("La función de edición no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
-          window.editRecipe(id);
-          const form=document.getElementById("recipeForm");
-          if(form){form.classList.add("open");form.scrollIntoView({behavior:"smooth",block:"start"});}
-        }else{
-          if(typeof window.deleteRecipe!=="function"){alert("La función de eliminación no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
-          window.deleteRecipe(id);
-        }
-      }catch(err){console.error("KÜCHE V30.13: acción de receta fallida",err);alert("No se pudo completar la acción: "+(err?.message||String(err)));}
-    },true);
-  }
-  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",install,{once:true});else install();
-  window.addEventListener("load",install,{once:true});
-})();
-</script>
+
 
 </body></html>`);win.document.close();order.lastPrintedAt=new Date().toISOString();savePOSOrders();setTimeout(()=>{win.focus();win.print();},250);}
 function openPOSPayment(){const order=getActivePOSOrder();if(!order||!order.items.length){alert("La comanda está vacía.");return;}const reg=getActiveCashRegister();if(!reg){alert("Debes abrir una caja antes de cobrar una mesa.");openCashFromPOS();return;}posPaymentPanel.classList.add("open");posDiscount.value=Number(order.discount||0);posTipAmount.value=0;posTipMethod.value="efectivo";payCash.value=getOrderTotal(order);payDebit.value=0;payCredit.value=0;payTransfer.value=0;posPaymentNote.value="";updatePOSPaymentCheck();}
@@ -12396,67 +12336,7 @@ renderPOSOrder = function(){
 printCurrentPOSOrder = function(station){
  const order=getActivePOSOrder();if(!order||!order.items.length){alert("No hay productos en la comanda.");return;}normalizeKDSData();let items=(order.items||[]).filter(i=>station==="all"||(i.station||"Cocina")===station);if(!items.length){alert("No hay productos para esa estación.");return;}let fresh=items.filter(i=>i.kdsStatus==="draft");const isReprint=!fresh.length;if(fresh.length){const now=new Date().toISOString();fresh.forEach(i=>{i.kdsStatus="new";i.sentAt=now;i.sentBy=getPOSWorkerIdentity().workerName;});order.lastSentAt=now;items=fresh;savePOSOrders();}else if(!confirm("No hay productos nuevos para esta estación. ¿Reimprimir la comanda existente?"))return;
  const groups={};items.forEach(i=>{const st=i.station||'Cocina';(groups[st]||(groups[st]=[])).push(i);});const win=window.open("","_blank","width=430,height=720");if(!win){alert("El navegador bloqueó la ventana de impresión.");return;}const sections=Object.entries(groups).map(([st,list])=>`<section style="page-break-after:always"><h2>${escapeHTML(st)} ${isReprint?'· REIMPRESIÓN':''}</h2><div>Mesa: <strong>${escapeHTML(order.tableName)}</strong> · Personas: ${order.people||1}</div><div>Garzón: ${escapeHTML(order.workerName)} · ${new Date().toLocaleString('es-CL')}</div><hr>${list.map(i=>`<div style="font-size:18px;margin:12px 0"><strong>${i.quantity} × ${escapeHTML(i.recipeName)}</strong>${i.notes?`<div style="font-size:14px">Obs: ${escapeHTML(i.notes)}</div>`:''}</div>`).join('')}</section>`).join('');win.document.write(`<!doctype html><html><head><title>Comanda ${escapeHTML(order.tableName)}</title><style>body{font-family:Arial,sans-serif;padding:16px;color:#111}h2{font-size:22px;margin:0 0 8px}hr{border:0;border-top:1px dashed #333;margin:14px 0}@media print{body{padding:0}section:last-child{page-break-after:auto}}</style></head><body>${sections}
-<!-- KUCHE V30.13: enlace robusto de acciones de recetas -->
-<script id="kuche-v3013-recipe-actions">
-(function(){
-  "use strict";
-  function getRecipes(){ try { return Array.isArray(window.recipes) ? window.recipes : (typeof recipes!="undefined" && Array.isArray(recipes) ? recipes : []); } catch(e){ return []; } }
-  function bindCardIds(){
-    const host=document.getElementById("recipeList");
-    if(!host)return;
-    const all=getRecipes();
-    const q=(document.getElementById("recipeSearch")?.value||"").trim().toLocaleLowerCase("es");
-    const visible=all.filter(r=>String(r.name||"").toLocaleLowerCase("es").includes(q));
-    host.querySelectorAll(".recipe-card").forEach((card,index)=>{
-      const name=card.querySelector(".recipe-card-header h3")?.textContent?.trim()||"";
-      let r=visible[index];
-      if(!r || String(r.name||"").trim()!==name){
-        const matches=visible.filter(x=>String(x.name||"").trim()===name);
-        if(matches.length===1)r=matches[0];
-      }
-      if(r){card.dataset.kucheRecipeId=String(r.id);}
-      card.querySelectorAll(".recipe-card-footer button").forEach((b,i)=>{
-        b.type="button";
-        b.dataset.kucheRecipeAction=i===0?"edit":"delete";
-        if(r)b.dataset.kucheRecipeId=String(r.id);
-      });
-    });
-  }
-  function install(){
-    const host=document.getElementById("recipeList");
-    if(!host)return;
-    if(typeof window.renderRecipes==="function"&&!window.renderRecipes.__kucheV3013){
-      const prior=window.renderRecipes;
-      const wrapped=function(){const out=prior.apply(this,arguments);try{bindCardIds();}catch(e){console.error("KÜCHE V30.13: no se pudieron enlazar las recetas",e);}return out;};
-      wrapped.__kucheV3013=true;window.renderRecipes=wrapped;
-    }
-    bindCardIds();
-    if(document.__kucheV3013Click)return;
-    document.__kucheV3013Click=true;
-    document.addEventListener("click",function(ev){
-      const button=ev.target?.closest?.("#recipeList .recipe-card-footer button");
-      if(!button)return;
-      ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
-      const card=button.closest(".recipe-card"),id=button.dataset.kucheRecipeId||card?.dataset.kucheRecipeId;
-      if(id==null||id===""){alert("No pude identificar esta receta. Actualiza la lista e inténtalo nuevamente.");return;}
-      const action=button.dataset.kucheRecipeAction || ([...button.parentElement.querySelectorAll("button")].indexOf(button)===0?"edit":"delete");
-      try{
-        if(action==="edit"){
-          if(typeof window.editRecipe!=="function"){alert("La función de edición no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
-          window.editRecipe(id);
-          const form=document.getElementById("recipeForm");
-          if(form){form.classList.add("open");form.scrollIntoView({behavior:"smooth",block:"start"});}
-        }else{
-          if(typeof window.deleteRecipe!=="function"){alert("La función de eliminación no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
-          window.deleteRecipe(id);
-        }
-      }catch(err){console.error("KÜCHE V30.13: acción de receta fallida",err);alert("No se pudo completar la acción: "+(err?.message||String(err)));}
-    },true);
-  }
-  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",install,{once:true});else install();
-  window.addEventListener("load",install,{once:true});
-})();
-</script>
+
 
 </body></html>`);win.document.close();order.lastPrintedAt=new Date().toISOString();savePOSOrders();renderPOS();renderKDS();setTimeout(()=>{win.focus();win.print();},250);
 };
@@ -12589,67 +12469,7 @@ renderPOSOrder = function(){
 /* Impresión: el precio sigue siendo de la promo, pero producción recibe el detalle por estación. */
 printCurrentPOSOrder = function(station){
  const order=getActivePOSOrder();if(!order||!order.items.length){alert("No hay productos en la comanda.");return;}normalizeKDSData();let items=(order.items||[]).filter(i=>!i.commercialOnly&&(station==="all"||(i.station||"Cocina")===station));if(!items.length){alert("No hay productos para esa estación.");return;}let fresh=items.filter(i=>i.kdsStatus==="draft"),isReprint=!fresh.length;if(fresh.length){const now=new Date().toISOString();fresh.forEach(i=>{i.kdsStatus="new";i.sentAt=now;i.sentBy=getPOSWorkerIdentity().workerName;});order.lastSentAt=now;items=fresh;savePOSOrders();}else if(!confirm("No hay productos nuevos para esta estación. ¿Reimprimir la comanda existente?"))return;const groups={};items.forEach(i=>{const st=i.station||"Cocina";(groups[st]||(groups[st]=[])).push(i);});const win=window.open("","_blank","width=430,height=720");if(!win){alert("El navegador bloqueó la ventana de impresión.");return;}const sections=Object.entries(groups).map(([st,list])=>`<section style="page-break-after:always"><h2>${escapeHTML(st)} ${isReprint?'· REIMPRESIÓN':''}</h2><div>Mesa: <strong>${escapeHTML(order.tableName)}</strong> · Personas: ${order.people||1}</div><div>Garzón: ${escapeHTML(order.workerName)} · ${new Date().toLocaleString('es-CL')}</div><hr>${list.map(i=>`<div style="font-size:18px;margin:12px 0">${i.promotionComponent?`<div style="font-size:12px;font-weight:700;color:#76551c">PROMO: ${escapeHTML(i.parentPromotionName)}</div>`:''}<strong>${i.quantity} × ${escapeHTML(i.recipeName)}</strong>${i.promoNote?`<div style="font-size:14px">Obs promo: ${escapeHTML(i.promoNote)}</div>`:''}${i.notes?`<div style="font-size:14px">Obs: ${escapeHTML(i.notes)}</div>`:''}</div>`).join('')}</section>`).join('');win.document.write(`<!doctype html><html><head><title>Comanda ${escapeHTML(order.tableName)}</title><style>body{font-family:Arial,sans-serif;padding:16px;color:#111}h2{font-size:22px;margin:0 0 8px}hr{border:0;border-top:1px dashed #333;margin:14px 0}@media print{body{padding:0}section:last-child{page-break-after:auto}}</style></head><body>${sections}
-<!-- KUCHE V30.13: enlace robusto de acciones de recetas -->
-<script id="kuche-v3013-recipe-actions">
-(function(){
-  "use strict";
-  function getRecipes(){ try { return Array.isArray(window.recipes) ? window.recipes : (typeof recipes!="undefined" && Array.isArray(recipes) ? recipes : []); } catch(e){ return []; } }
-  function bindCardIds(){
-    const host=document.getElementById("recipeList");
-    if(!host)return;
-    const all=getRecipes();
-    const q=(document.getElementById("recipeSearch")?.value||"").trim().toLocaleLowerCase("es");
-    const visible=all.filter(r=>String(r.name||"").toLocaleLowerCase("es").includes(q));
-    host.querySelectorAll(".recipe-card").forEach((card,index)=>{
-      const name=card.querySelector(".recipe-card-header h3")?.textContent?.trim()||"";
-      let r=visible[index];
-      if(!r || String(r.name||"").trim()!==name){
-        const matches=visible.filter(x=>String(x.name||"").trim()===name);
-        if(matches.length===1)r=matches[0];
-      }
-      if(r){card.dataset.kucheRecipeId=String(r.id);}
-      card.querySelectorAll(".recipe-card-footer button").forEach((b,i)=>{
-        b.type="button";
-        b.dataset.kucheRecipeAction=i===0?"edit":"delete";
-        if(r)b.dataset.kucheRecipeId=String(r.id);
-      });
-    });
-  }
-  function install(){
-    const host=document.getElementById("recipeList");
-    if(!host)return;
-    if(typeof window.renderRecipes==="function"&&!window.renderRecipes.__kucheV3013){
-      const prior=window.renderRecipes;
-      const wrapped=function(){const out=prior.apply(this,arguments);try{bindCardIds();}catch(e){console.error("KÜCHE V30.13: no se pudieron enlazar las recetas",e);}return out;};
-      wrapped.__kucheV3013=true;window.renderRecipes=wrapped;
-    }
-    bindCardIds();
-    if(document.__kucheV3013Click)return;
-    document.__kucheV3013Click=true;
-    document.addEventListener("click",function(ev){
-      const button=ev.target?.closest?.("#recipeList .recipe-card-footer button");
-      if(!button)return;
-      ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
-      const card=button.closest(".recipe-card"),id=button.dataset.kucheRecipeId||card?.dataset.kucheRecipeId;
-      if(id==null||id===""){alert("No pude identificar esta receta. Actualiza la lista e inténtalo nuevamente.");return;}
-      const action=button.dataset.kucheRecipeAction || ([...button.parentElement.querySelectorAll("button")].indexOf(button)===0?"edit":"delete");
-      try{
-        if(action==="edit"){
-          if(typeof window.editRecipe!=="function"){alert("La función de edición no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
-          window.editRecipe(id);
-          const form=document.getElementById("recipeForm");
-          if(form){form.classList.add("open");form.scrollIntoView({behavior:"smooth",block:"start"});}
-        }else{
-          if(typeof window.deleteRecipe!=="function"){alert("La función de eliminación no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
-          window.deleteRecipe(id);
-        }
-      }catch(err){console.error("KÜCHE V30.13: acción de receta fallida",err);alert("No se pudo completar la acción: "+(err?.message||String(err)));}
-    },true);
-  }
-  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",install,{once:true});else install();
-  window.addEventListener("load",install,{once:true});
-})();
-</script>
+
 
 </body></html>`);win.document.close();order.lastPrintedAt=new Date().toISOString();savePOSOrders();renderPOS();renderKDS();setTimeout(()=>{win.focus();win.print();},250);
 };
@@ -14006,67 +13826,7 @@ printCurrentPOSOrder=function(station="all"){
  const win=window.open("","_blank","width=430,height=720");if(!win){alert("El navegador bloqueó la ventana de impresión.");return;}
  const sections=Object.entries(groups).map(([st,list])=>`<section style="page-break-after:always"><h2>${escapeHTML(st)}</h2><div>Mesa: <strong>${escapeHTML(order.tableName)}</strong> · Personas: ${order.people||1}</div><div>Garzón: ${escapeHTML(order.workerName)} · ${new Date().toLocaleString('es-CL')}</div><hr>${list.map(i=>`<div style="font-size:18px;margin:12px 0">${i.promotionComponent?`<div style="font-size:12px;font-weight:700">Promo: ${escapeHTML(i.parentPromotionName||"")}</div>`:""}<strong>${i.quantity} × ${escapeHTML(i.recipeName)}</strong>${i.promoNote?`<div style="font-size:14px">Obs promo: ${escapeHTML(i.promoNote)}</div>`:""}${i.notes?`<div style="font-size:14px">Obs: ${escapeHTML(i.notes)}</div>`:""}</div>`).join("")}</section>`).join("");
  win.document.write(`<!doctype html><html><head><title>Comanda ${escapeHTML(order.tableName)}</title><style>body{font-family:Arial,sans-serif;padding:16px;color:#111}h2{font-size:22px;margin:0 0 8px}hr{border:0;border-top:1px dashed #333;margin:14px 0}@media print{body{padding:0}section:last-child{page-break-after:auto}}</style></head><body>${sections}
-<!-- KUCHE V30.13: enlace robusto de acciones de recetas -->
-<script id="kuche-v3013-recipe-actions">
-(function(){
-  "use strict";
-  function getRecipes(){ try { return Array.isArray(window.recipes) ? window.recipes : (typeof recipes!="undefined" && Array.isArray(recipes) ? recipes : []); } catch(e){ return []; } }
-  function bindCardIds(){
-    const host=document.getElementById("recipeList");
-    if(!host)return;
-    const all=getRecipes();
-    const q=(document.getElementById("recipeSearch")?.value||"").trim().toLocaleLowerCase("es");
-    const visible=all.filter(r=>String(r.name||"").toLocaleLowerCase("es").includes(q));
-    host.querySelectorAll(".recipe-card").forEach((card,index)=>{
-      const name=card.querySelector(".recipe-card-header h3")?.textContent?.trim()||"";
-      let r=visible[index];
-      if(!r || String(r.name||"").trim()!==name){
-        const matches=visible.filter(x=>String(x.name||"").trim()===name);
-        if(matches.length===1)r=matches[0];
-      }
-      if(r){card.dataset.kucheRecipeId=String(r.id);}
-      card.querySelectorAll(".recipe-card-footer button").forEach((b,i)=>{
-        b.type="button";
-        b.dataset.kucheRecipeAction=i===0?"edit":"delete";
-        if(r)b.dataset.kucheRecipeId=String(r.id);
-      });
-    });
-  }
-  function install(){
-    const host=document.getElementById("recipeList");
-    if(!host)return;
-    if(typeof window.renderRecipes==="function"&&!window.renderRecipes.__kucheV3013){
-      const prior=window.renderRecipes;
-      const wrapped=function(){const out=prior.apply(this,arguments);try{bindCardIds();}catch(e){console.error("KÜCHE V30.13: no se pudieron enlazar las recetas",e);}return out;};
-      wrapped.__kucheV3013=true;window.renderRecipes=wrapped;
-    }
-    bindCardIds();
-    if(document.__kucheV3013Click)return;
-    document.__kucheV3013Click=true;
-    document.addEventListener("click",function(ev){
-      const button=ev.target?.closest?.("#recipeList .recipe-card-footer button");
-      if(!button)return;
-      ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
-      const card=button.closest(".recipe-card"),id=button.dataset.kucheRecipeId||card?.dataset.kucheRecipeId;
-      if(id==null||id===""){alert("No pude identificar esta receta. Actualiza la lista e inténtalo nuevamente.");return;}
-      const action=button.dataset.kucheRecipeAction || ([...button.parentElement.querySelectorAll("button")].indexOf(button)===0?"edit":"delete");
-      try{
-        if(action==="edit"){
-          if(typeof window.editRecipe!=="function"){alert("La función de edición no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
-          window.editRecipe(id);
-          const form=document.getElementById("recipeForm");
-          if(form){form.classList.add("open");form.scrollIntoView({behavior:"smooth",block:"start"});}
-        }else{
-          if(typeof window.deleteRecipe!=="function"){alert("La función de eliminación no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
-          window.deleteRecipe(id);
-        }
-      }catch(err){console.error("KÜCHE V30.13: acción de receta fallida",err);alert("No se pudo completar la acción: "+(err?.message||String(err)));}
-    },true);
-  }
-  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",install,{once:true});else install();
-  window.addEventListener("load",install,{once:true});
-})();
-</script>
+
 
 </body></html>`);
  win.document.close();
@@ -14512,67 +14272,7 @@ function printKucheTicket(stationName,order,items,width=80,test=false){
    ?`<div class="ticket"><h1>KÜCHE</h1><h2>${escapeHTML(station)}</h2><div class="meta">Ticket de prueba · ${Number(width)===58?"58":"80"} mm</div><div class="line"></div><div class="item">1 × Producto de prueba</div><div class="note">Observación: impresión correctamente configurada</div><div class="line"></div><div class="meta">Este ticket utiliza la impresora instalada en el dispositivo.</div></div>`
    :`<div class="ticket"><h1>KÜCHE</h1><h2>${escapeHTML(station)}</h2><div class="meta">Mesa: <strong>${escapeHTML(order?.tableName||"—")}</strong> · ${Number(order?.people||1)} persona(s)<br>Garzón: ${escapeHTML(order?.workerName||"Equipo")}<br>${new Date().toLocaleString("es-CL")}</div><div class="line"></div>${(items||[]).map(i=>`<div class="item">${formatNumber(i.quantity)} × ${escapeHTML(i.recipeName)}${i.parentPromotionName?`<div class="meta">${escapeHTML(i.parentPromotionName)}</div>`:""}${i.promoNote?`<div class="note">Promo: ${escapeHTML(i.promoNote)}</div>`:""}${i.notes?`<div class="note">${escapeHTML(i.notes)}</div>`:""}</div>`).join("")}<div class="line"></div><div class="meta">Comanda enviada a producción</div></div>`;
  win.document.write(`<!doctype html><html><head><meta charset="UTF-8"><title>${escapeHTML(station)}</title><style>${ops2TicketCSS(width)}</style></head><body>${body}
-<!-- KUCHE V30.13: enlace robusto de acciones de recetas -->
-<script id="kuche-v3013-recipe-actions">
-(function(){
-  "use strict";
-  function getRecipes(){ try { return Array.isArray(window.recipes) ? window.recipes : (typeof recipes!="undefined" && Array.isArray(recipes) ? recipes : []); } catch(e){ return []; } }
-  function bindCardIds(){
-    const host=document.getElementById("recipeList");
-    if(!host)return;
-    const all=getRecipes();
-    const q=(document.getElementById("recipeSearch")?.value||"").trim().toLocaleLowerCase("es");
-    const visible=all.filter(r=>String(r.name||"").toLocaleLowerCase("es").includes(q));
-    host.querySelectorAll(".recipe-card").forEach((card,index)=>{
-      const name=card.querySelector(".recipe-card-header h3")?.textContent?.trim()||"";
-      let r=visible[index];
-      if(!r || String(r.name||"").trim()!==name){
-        const matches=visible.filter(x=>String(x.name||"").trim()===name);
-        if(matches.length===1)r=matches[0];
-      }
-      if(r){card.dataset.kucheRecipeId=String(r.id);}
-      card.querySelectorAll(".recipe-card-footer button").forEach((b,i)=>{
-        b.type="button";
-        b.dataset.kucheRecipeAction=i===0?"edit":"delete";
-        if(r)b.dataset.kucheRecipeId=String(r.id);
-      });
-    });
-  }
-  function install(){
-    const host=document.getElementById("recipeList");
-    if(!host)return;
-    if(typeof window.renderRecipes==="function"&&!window.renderRecipes.__kucheV3013){
-      const prior=window.renderRecipes;
-      const wrapped=function(){const out=prior.apply(this,arguments);try{bindCardIds();}catch(e){console.error("KÜCHE V30.13: no se pudieron enlazar las recetas",e);}return out;};
-      wrapped.__kucheV3013=true;window.renderRecipes=wrapped;
-    }
-    bindCardIds();
-    if(document.__kucheV3013Click)return;
-    document.__kucheV3013Click=true;
-    document.addEventListener("click",function(ev){
-      const button=ev.target?.closest?.("#recipeList .recipe-card-footer button");
-      if(!button)return;
-      ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
-      const card=button.closest(".recipe-card"),id=button.dataset.kucheRecipeId||card?.dataset.kucheRecipeId;
-      if(id==null||id===""){alert("No pude identificar esta receta. Actualiza la lista e inténtalo nuevamente.");return;}
-      const action=button.dataset.kucheRecipeAction || ([...button.parentElement.querySelectorAll("button")].indexOf(button)===0?"edit":"delete");
-      try{
-        if(action==="edit"){
-          if(typeof window.editRecipe!=="function"){alert("La función de edición no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
-          window.editRecipe(id);
-          const form=document.getElementById("recipeForm");
-          if(form){form.classList.add("open");form.scrollIntoView({behavior:"smooth",block:"start"});}
-        }else{
-          if(typeof window.deleteRecipe!=="function"){alert("La función de eliminación no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
-          window.deleteRecipe(id);
-        }
-      }catch(err){console.error("KÜCHE V30.13: acción de receta fallida",err);alert("No se pudo completar la acción: "+(err?.message||String(err)));}
-    },true);
-  }
-  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",install,{once:true});else install();
-  window.addEventListener("load",install,{once:true});
-})();
-</script>
+
 
 </body></html>`);
  win.document.close();
@@ -22591,70 +22291,7 @@ window.updatePOSPaymentCheck=function(){var r=baseUpdatePayment.apply(this,argum
 var baseOpenPOS=window.openPOSPayment;
 window.openPOSPayment=function(){var r=baseOpenPOS.apply(this,arguments);installPOS();var order=getActivePOSOrder();if(!$('posPaymentPanel').classList.contains('open'))return r;$('v19ClubRut').value='';$('v19ClubResult').textContent='Sin cliente asociado.';$('v19QuickMember').classList.add('v19-hide');var c=customerForOrder(order);if(c){$('v19ClubRut').value=c.rut||'';v19ShowClubCustomer(c);}var line=v19CashLine();$('v19CashTendered').value=line?line.amount:0;v19UpdateChange();return r;};
 function printWindow(title,body,existing){
- var win=existing||window.open('','_blank','width=430,height=760');if(!win){alert('El navegador bloqueó la ventana de impresión.');return null;}win.document.open();win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>body{font-family:Arial,sans-serif;color:#111;padding:16px;font-size:13px}h1{font-size:20px;margin:0 0 5px}.muted{font-size:11px;color:#555}.line{display:flex;justify-content:space-between;gap:12px;margin:7px 0}.total{font-size:18px;font-weight:700;border-top:1px dashed #333;padding-top:10px;margin-top:10px}hr{border:0;border-top:1px dashed #333;margin:13px 0}@media print{body{padding:0}}</style></head><body>'+body+'
-<!-- KUCHE V30.13: enlace robusto de acciones de recetas -->
-<script id="kuche-v3013-recipe-actions">
-(function(){
-  "use strict";
-  function getRecipes(){ try { return Array.isArray(window.recipes) ? window.recipes : (typeof recipes!="undefined" && Array.isArray(recipes) ? recipes : []); } catch(e){ return []; } }
-  function bindCardIds(){
-    const host=document.getElementById("recipeList");
-    if(!host)return;
-    const all=getRecipes();
-    const q=(document.getElementById("recipeSearch")?.value||"").trim().toLocaleLowerCase("es");
-    const visible=all.filter(r=>String(r.name||"").toLocaleLowerCase("es").includes(q));
-    host.querySelectorAll(".recipe-card").forEach((card,index)=>{
-      const name=card.querySelector(".recipe-card-header h3")?.textContent?.trim()||"";
-      let r=visible[index];
-      if(!r || String(r.name||"").trim()!==name){
-        const matches=visible.filter(x=>String(x.name||"").trim()===name);
-        if(matches.length===1)r=matches[0];
-      }
-      if(r){card.dataset.kucheRecipeId=String(r.id);}
-      card.querySelectorAll(".recipe-card-footer button").forEach((b,i)=>{
-        b.type="button";
-        b.dataset.kucheRecipeAction=i===0?"edit":"delete";
-        if(r)b.dataset.kucheRecipeId=String(r.id);
-      });
-    });
-  }
-  function install(){
-    const host=document.getElementById("recipeList");
-    if(!host)return;
-    if(typeof window.renderRecipes==="function"&&!window.renderRecipes.__kucheV3013){
-      const prior=window.renderRecipes;
-      const wrapped=function(){const out=prior.apply(this,arguments);try{bindCardIds();}catch(e){console.error("KÜCHE V30.13: no se pudieron enlazar las recetas",e);}return out;};
-      wrapped.__kucheV3013=true;window.renderRecipes=wrapped;
-    }
-    bindCardIds();
-    if(document.__kucheV3013Click)return;
-    document.__kucheV3013Click=true;
-    document.addEventListener("click",function(ev){
-      const button=ev.target?.closest?.("#recipeList .recipe-card-footer button");
-      if(!button)return;
-      ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
-      const card=button.closest(".recipe-card"),id=button.dataset.kucheRecipeId||card?.dataset.kucheRecipeId;
-      if(id==null||id===""){alert("No pude identificar esta receta. Actualiza la lista e inténtalo nuevamente.");return;}
-      const action=button.dataset.kucheRecipeAction || ([...button.parentElement.querySelectorAll("button")].indexOf(button)===0?"edit":"delete");
-      try{
-        if(action==="edit"){
-          if(typeof window.editRecipe!=="function"){alert("La función de edición no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
-          window.editRecipe(id);
-          const form=document.getElementById("recipeForm");
-          if(form){form.classList.add("open");form.scrollIntoView({behavior:"smooth",block:"start"});}
-        }else{
-          if(typeof window.deleteRecipe!=="function"){alert("La función de eliminación no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
-          window.deleteRecipe(id);
-        }
-      }catch(err){console.error("KÜCHE V30.13: acción de receta fallida",err);alert("No se pudo completar la acción: "+(err?.message||String(err)));}
-    },true);
-  }
-  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",install,{once:true});else install();
-  window.addEventListener("load",install,{once:true});
-})();
-</script>
-
-</body></html>');win.document.close();setTimeout(function(){win.focus();win.print();},250);return win;
+ var win=existing||window.open('','_blank','width=430,height=760');if(!win){alert('El navegador bloqueó la ventana de impresión.');return null;}win.document.open();win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>body{font-family:Arial,sans-serif;color:#111;padding:16px;font-size:13px}h1{font-size:20px;margin:0 0 5px}.muted{font-size:11px;color:#555}.line{display:flex;justify-content:space-between;gap:12px;margin:7px 0}.total{font-size:18px;font-weight:700;border-top:1px dashed #333;padding-top:10px;margin-top:10px}hr{border:0;border-top:1px dashed #333;margin:13px 0}@media print{body{padding:0}}</style></head><body>'+body+'</body></html>');win.document.close();setTimeout(function(){win.focus();win.print();},250);return win;
 }
 function orderLines(order){return (order.items||[]).filter(function(i){return !i.promotionComponent;}).map(function(i){return '<div class="line"><span>'+Number(i.quantity||0)+' × '+esc(i.recipeName)+'</span><strong>'+money(Number(i.quantity||0)*Number(i.unitPrice||0))+'</strong></div>'+(i.notes?'<div class="muted">'+esc(i.notes)+'</div>':'');}).join('');}
 function v19PrintPrebill(){var order=getActivePOSOrder();if(!order||!order.items.length){alert('No hay productos para imprimir.');return;}var subtotal=getOrderSubtotal(order),discount=Number(order.discount||0),total=Math.max(0,subtotal-discount),c=customerForOrder(order);var body='<h1>PRECUENTA</h1><div class="muted">Precuenta interna, no válida como documento tributario.</div><hr><div>Mesa: <strong>'+esc(order.tableName)+'</strong></div><div>Garzón: '+esc(order.workerName||currentSession&&currentSession.name||'Equipo')+'</div><div>'+new Date().toLocaleString('es-CL')+'</div><hr>'+orderLines(order)+'<hr><div class="line"><span>Subtotal</span><strong>'+money(subtotal)+'</strong></div>'+(discount?'<div class="line"><span>Descuento</span><strong>−'+money(discount)+'</strong></div>':'')+'<div class="line total"><span>Total</span><span>'+money(total)+'</span></div>'+(c?'<hr><div>Club: '+esc(c.name)+' · '+Number(c.points||0).toLocaleString('es-CL')+' '+esc(loyaltySettings.pointsName)+'</div>':'');printWindow('Precuenta '+order.tableName,body);}
@@ -24619,67 +24256,7 @@ function itemAction(oId,iId,status){const o=oldOrders().find(x=>String(x.id)===S
 function configureAI(){if(!admin())throw Error('Solo administración');const previous=localStorage.getItem('kucheV30AI:'+org())||'';const v=prompt('URL privada HTTPS del servicio KÜCHE IA (sin /v1/explain). No escribas una clave API aquí:',previous);if(v===null)return;if(v&&(!v.startsWith('https://')||v.length>250||v.includes('@')))throw Error('La dirección debe ser HTTPS y no contener credenciales');localStorage.setItem('kucheV30AI:'+org(),v.replace(/\/$/,''));toast('Dirección del servicio IA guardada en este dispositivo.');}
 async function explainWithAI(){const s=state.latestScenario;if(!s)throw Error('Primero calcula una simulación');let url=localStorage.getItem('kucheV30AI:'+org());if(!url){configureAI();url=localStorage.getItem('kucheV30AI:'+org());if(!url)return;}const ok=confirm('La IA externa recibirá solamente tu pregunta y cifras agregadas de esta simulación. ¿Continuar?');if(!ok)return;const session=await kucheCloud.auth.getSession();const token=session?.data?.session?.access_token;if(!token)throw Error('La sesión de Supabase no está vigente');const el=$('v30-ai-analysis');if(el)el.textContent='Consultando la IA desde el servidor privado…';const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),55000);try{const res=await fetch(url+'/v1/explain',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({organizationId:org(),question:state.scenario.question,metrics:{weeklyBaseRevenue:s.weeklyRevenue,weeklyBaseContribution:s.baseContribution,weeklySimulatedRevenue:s.weeklyFutureRevenue,weeklyProjectedContribution:s.contribution,weeklyDifference:s.impact,monthlyDifference:s.month,yearlyDifference:s.year,observedPaidOrders:s.orders,assumedPriceVariationPct:num(s.params.change),assumedDemandVariationPct:num(s.params.demand)}}),signal:controller.signal});const data=await res.json();if(!res.ok)throw Error(data.error||'Servidor IA no disponible');if(el)el.textContent='Análisis de IA (no reemplaza los cálculos):\n'+data.analysis;}finally{clearTimeout(timer);}}
 function splitTickets(){const order=typeof getActivePOSOrder==='function'?getActivePOSOrder():null;if(!order)throw Error('Selecciona una mesa.');if(num(order.discount)>0||(order.items||[]).some(i=>i.promotionId||i.itemType==='promotion'||i.promotionComponent||i.commercialOnly))throw Error('Vista previa no disponible para cuentas con promociones/descuentos: no se ha validado el prorrateo. Cobra desde el POS original.');const n=Number(prompt('¿En cuántas cuentas deseas dividir el ticket para impresión?',String(order.people||2)));if(!Number.isInteger(n)||n<1||n>30)return;const units=[];for(const item of order.items||[])for(let i=0;i<num(item.quantity);i++)units.push({name:item.recipeName,price:num(item.unitPrice),notes:item.notes||''});const groups=Array.from({length:n},()=>[]);units.forEach((u,j)=>groups[j%n].push(u));const body=groups.map((g,j)=>`<section style="page-break-after:always;border-bottom:1px dashed #777;padding:12px 0"><h2>Cuenta ${j+1} de ${n} · ${esc(order.tableName)}</h2><div>Atiende: ${esc(order.workerName)} · ${new Date().toLocaleString('es-CL')}</div>${g.map(u=>`<div>${esc(u.name)} — ${money(u.price)}<small>${esc(u.notes)}</small></div>`).join('')}<hr><strong>Subtotal: ${money(g.reduce((a,u)=>a+u.price,0))}</strong><div>Propina sugerida 10%: ${money(g.reduce((a,u)=>a+u.price,0)*.1)} (voluntaria)</div></section>`).join('');const popup=window.open('','_blank','width=450,height=700');if(!popup)throw Error('El navegador bloqueó la ventana de impresión');popup.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Tickets ${esc(order.tableName)}</title><style>body{font:14px Arial;max-width:340px;margin:auto}h2{font-size:18px}div{margin:6px 0}@media print{section{page-break-after:always}}</style></head><body><p>VISTA PREVIA INFORMATIVA, NO PAGADA — NO SUSTITUYE COBRO DEL POS — División por número de personas</p>${body}
-<!-- KUCHE V30.13: enlace robusto de acciones de recetas -->
-<script id="kuche-v3013-recipe-actions">
-(function(){
-  "use strict";
-  function getRecipes(){ try { return Array.isArray(window.recipes) ? window.recipes : (typeof recipes!="undefined" && Array.isArray(recipes) ? recipes : []); } catch(e){ return []; } }
-  function bindCardIds(){
-    const host=document.getElementById("recipeList");
-    if(!host)return;
-    const all=getRecipes();
-    const q=(document.getElementById("recipeSearch")?.value||"").trim().toLocaleLowerCase("es");
-    const visible=all.filter(r=>String(r.name||"").toLocaleLowerCase("es").includes(q));
-    host.querySelectorAll(".recipe-card").forEach((card,index)=>{
-      const name=card.querySelector(".recipe-card-header h3")?.textContent?.trim()||"";
-      let r=visible[index];
-      if(!r || String(r.name||"").trim()!==name){
-        const matches=visible.filter(x=>String(x.name||"").trim()===name);
-        if(matches.length===1)r=matches[0];
-      }
-      if(r){card.dataset.kucheRecipeId=String(r.id);}
-      card.querySelectorAll(".recipe-card-footer button").forEach((b,i)=>{
-        b.type="button";
-        b.dataset.kucheRecipeAction=i===0?"edit":"delete";
-        if(r)b.dataset.kucheRecipeId=String(r.id);
-      });
-    });
-  }
-  function install(){
-    const host=document.getElementById("recipeList");
-    if(!host)return;
-    if(typeof window.renderRecipes==="function"&&!window.renderRecipes.__kucheV3013){
-      const prior=window.renderRecipes;
-      const wrapped=function(){const out=prior.apply(this,arguments);try{bindCardIds();}catch(e){console.error("KÜCHE V30.13: no se pudieron enlazar las recetas",e);}return out;};
-      wrapped.__kucheV3013=true;window.renderRecipes=wrapped;
-    }
-    bindCardIds();
-    if(document.__kucheV3013Click)return;
-    document.__kucheV3013Click=true;
-    document.addEventListener("click",function(ev){
-      const button=ev.target?.closest?.("#recipeList .recipe-card-footer button");
-      if(!button)return;
-      ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
-      const card=button.closest(".recipe-card"),id=button.dataset.kucheRecipeId||card?.dataset.kucheRecipeId;
-      if(id==null||id===""){alert("No pude identificar esta receta. Actualiza la lista e inténtalo nuevamente.");return;}
-      const action=button.dataset.kucheRecipeAction || ([...button.parentElement.querySelectorAll("button")].indexOf(button)===0?"edit":"delete");
-      try{
-        if(action==="edit"){
-          if(typeof window.editRecipe!=="function"){alert("La función de edición no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
-          window.editRecipe(id);
-          const form=document.getElementById("recipeForm");
-          if(form){form.classList.add("open");form.scrollIntoView({behavior:"smooth",block:"start"});}
-        }else{
-          if(typeof window.deleteRecipe!=="function"){alert("La función de eliminación no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
-          window.deleteRecipe(id);
-        }
-      }catch(err){console.error("KÜCHE V30.13: acción de receta fallida",err);alert("No se pudo completar la acción: "+(err?.message||String(err)));}
-    },true);
-  }
-  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",install,{once:true});else install();
-  window.addEventListener("load",install,{once:true});
-})();
-</script>
+
 
 </body></html>`);popup.document.close();popup.focus();popup.print();}
 function moveTable(){close();if(typeof showPage==='function'){showPage('commandas');setTimeout(()=>{if(typeof openTableTransferPanel==='function')openTableTransferPanel();},200);}else throw Error('No se encontró el POS original');}
@@ -25287,70 +24864,7 @@ function renderSplit(buildInputs=true){const root=$('v304-split-box');if(!root||
 function printSplit(){let data;try{data=computeSplit();}catch(e){return alert(e.message||String(e));}
  const o=active();if(!o)return;const win=window.open('','_blank','width=440,height=740');if(!win)return alert('El navegador bloqueó la impresión.');
  const sections=data.groups.map((g,i)=>`<section style="page-break-after:always;padding:12px 0;border-bottom:1px dashed"><h2>Cuenta ${i+1} de ${splitCount} · ${esc(o.tableName)}</h2><p>Atiende ${esc(o.workerName||'Equipo')} · ${new Date().toLocaleString('es-CL')}</p>${(splitMode==='amount'?'<p>División por importe</p>':g.lines.map(u=>`<div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(u.name)}</span><span>${money(u.price)}</span></div>`).join(''))}<hr><p><strong>Total asignado: ${money(g.pay)}</strong></p><p>Propina sugerida (10%, voluntaria): ${money(g.pay*.1)}</p></section>`).join('');
- win.document.write('<!doctype html><html lang="es"><head><meta charset="utf-8"><title>División informativa</title><style>body{font:13px Arial,sans-serif;max-width:390px;margin:auto;padding:12px}h2{font-size:17px}@media print{section{page-break-after:always}}</style></head><body><p><strong>VISTA PREVIA — NO PAGADA. NO ES BOLETA TRIBUTARIA.</strong></p>'+sections+'
-<!-- KUCHE V30.13: enlace robusto de acciones de recetas -->
-<script id="kuche-v3013-recipe-actions">
-(function(){
-  "use strict";
-  function getRecipes(){ try { return Array.isArray(window.recipes) ? window.recipes : (typeof recipes!="undefined" && Array.isArray(recipes) ? recipes : []); } catch(e){ return []; } }
-  function bindCardIds(){
-    const host=document.getElementById("recipeList");
-    if(!host)return;
-    const all=getRecipes();
-    const q=(document.getElementById("recipeSearch")?.value||"").trim().toLocaleLowerCase("es");
-    const visible=all.filter(r=>String(r.name||"").toLocaleLowerCase("es").includes(q));
-    host.querySelectorAll(".recipe-card").forEach((card,index)=>{
-      const name=card.querySelector(".recipe-card-header h3")?.textContent?.trim()||"";
-      let r=visible[index];
-      if(!r || String(r.name||"").trim()!==name){
-        const matches=visible.filter(x=>String(x.name||"").trim()===name);
-        if(matches.length===1)r=matches[0];
-      }
-      if(r){card.dataset.kucheRecipeId=String(r.id);}
-      card.querySelectorAll(".recipe-card-footer button").forEach((b,i)=>{
-        b.type="button";
-        b.dataset.kucheRecipeAction=i===0?"edit":"delete";
-        if(r)b.dataset.kucheRecipeId=String(r.id);
-      });
-    });
-  }
-  function install(){
-    const host=document.getElementById("recipeList");
-    if(!host)return;
-    if(typeof window.renderRecipes==="function"&&!window.renderRecipes.__kucheV3013){
-      const prior=window.renderRecipes;
-      const wrapped=function(){const out=prior.apply(this,arguments);try{bindCardIds();}catch(e){console.error("KÜCHE V30.13: no se pudieron enlazar las recetas",e);}return out;};
-      wrapped.__kucheV3013=true;window.renderRecipes=wrapped;
-    }
-    bindCardIds();
-    if(document.__kucheV3013Click)return;
-    document.__kucheV3013Click=true;
-    document.addEventListener("click",function(ev){
-      const button=ev.target?.closest?.("#recipeList .recipe-card-footer button");
-      if(!button)return;
-      ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
-      const card=button.closest(".recipe-card"),id=button.dataset.kucheRecipeId||card?.dataset.kucheRecipeId;
-      if(id==null||id===""){alert("No pude identificar esta receta. Actualiza la lista e inténtalo nuevamente.");return;}
-      const action=button.dataset.kucheRecipeAction || ([...button.parentElement.querySelectorAll("button")].indexOf(button)===0?"edit":"delete");
-      try{
-        if(action==="edit"){
-          if(typeof window.editRecipe!=="function"){alert("La función de edición no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
-          window.editRecipe(id);
-          const form=document.getElementById("recipeForm");
-          if(form){form.classList.add("open");form.scrollIntoView({behavior:"smooth",block:"start"});}
-        }else{
-          if(typeof window.deleteRecipe!=="function"){alert("La función de eliminación no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
-          window.deleteRecipe(id);
-        }
-      }catch(err){console.error("KÜCHE V30.13: acción de receta fallida",err);alert("No se pudo completar la acción: "+(err?.message||String(err)));}
-    },true);
-  }
-  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",install,{once:true});else install();
-  window.addEventListener("load",install,{once:true});
-})();
-</script>
-
-</body></html>');win.document.close();win.focus();win.print();}
+ win.document.write('<!doctype html><html lang="es"><head><meta charset="utf-8"><title>División informativa</title><style>body{font:13px Arial,sans-serif;max-width:390px;margin:auto;padding:12px}h2{font-size:17px}@media print{section{page-break-after:always}}</style></head><body><p><strong>VISTA PREVIA — NO PAGADA. NO ES BOLETA TRIBUTARIA.</strong></p>'+sections+'</body></html>');win.document.close();win.focus();win.print();}
 function refresh(){if(typeof window.renderPOS==='function')window.renderPOS();else render();}
 function rewire(){const p=page();if(!p)return;
  const send=p.querySelector('.pos-order-actions [data-v304-send]');if(send){send.removeAttribute('onclick');send.onclick=()=>window.kucheV304.send();send.textContent='Enviar comanda';}
@@ -25942,8 +25456,10 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 </script>
 <!-- KUCHE V30.10: corrección real de edición y persistencia de costos vigentes -->
 
-<!-- KUCHE V30.13: enlace robusto de acciones de recetas -->
-<script id="kuche-v3013-recipe-actions">
+
+
+<!-- KUCHE V30.14: enlace de acciones de recetas -->
+<script id="kuche-v3014-recipe-actions">
 (function(){
   "use strict";
   function getRecipes(){ try { return Array.isArray(window.recipes) ? window.recipes : (typeof recipes!="undefined" && Array.isArray(recipes) ? recipes : []); } catch(e){ return []; } }
@@ -25971,14 +25487,14 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   function install(){
     const host=document.getElementById("recipeList");
     if(!host)return;
-    if(typeof window.renderRecipes==="function"&&!window.renderRecipes.__kucheV3013){
+    if(typeof window.renderRecipes==="function"&&!window.renderRecipes.__kucheV3014){
       const prior=window.renderRecipes;
-      const wrapped=function(){const out=prior.apply(this,arguments);try{bindCardIds();}catch(e){console.error("KÜCHE V30.13: no se pudieron enlazar las recetas",e);}return out;};
-      wrapped.__kucheV3013=true;window.renderRecipes=wrapped;
+      const wrapped=function(){const out=prior.apply(this,arguments);try{bindCardIds();}catch(e){console.error("KÜCHE V30.14: no se pudieron enlazar las recetas",e);}return out;};
+      wrapped.__kucheV3014=true;window.renderRecipes=wrapped;
     }
     bindCardIds();
-    if(document.__kucheV3013Click)return;
-    document.__kucheV3013Click=true;
+    if(document.__kucheV3014Click)return;
+    document.__kucheV3014Click=true;
     document.addEventListener("click",function(ev){
       const button=ev.target?.closest?.("#recipeList .recipe-card-footer button");
       if(!button)return;
@@ -25996,13 +25512,12 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
           if(typeof window.deleteRecipe!=="function"){alert("La función de eliminación no está disponible. Recarga KÜCHE e inténtalo nuevamente.");return;}
           window.deleteRecipe(id);
         }
-      }catch(err){console.error("KÜCHE V30.13: acción de receta fallida",err);alert("No se pudo completar la acción: "+(err?.message||String(err)));}
+      }catch(err){console.error("KÜCHE V30.14: acción de receta fallida",err);alert("No se pudo completar la acción: "+(err?.message||String(err)));}
     },true);
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",install,{once:true});else install();
   window.addEventListener("load",install,{once:true});
 })();
 </script>
-
 </body>
 </html>
