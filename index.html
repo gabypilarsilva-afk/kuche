@@ -25519,20 +25519,25 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   window.addEventListener("load",install,{once:true});
 })();
 </script>
-<script id="kuche-v209-recovery-fix">
+<script id="kuche-v209-recovery-fix-v2">
 (function(){
 "use strict";
 const norm=v=>String(v??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase().replace(/\s+/g," ");
 function resolveIngredient(ing){
  if(!ing)return null;
- let p=(inventory||[]).find(x=>String(x.id)===String(ing.productId));
- if(p)return p;
  const name=norm(ing.productName||ing.name||ing.ingredientName);
- if(!name)return null;
- const matches=(inventory||[]).filter(x=>norm(x.name)===name && x.active!==false);
- if(!matches.length)return null;
- // Prefer an ordinary raw ingredient over a prepared product when names collide.
- return matches.find(x=>x.inventoryKind!=="prepared"&&x.inventoryClass!=="prepared")||matches[0];
+ const byId=(inventory||[]).find(x=>String(x.id)===String(ing.productId));
+ // A valid ID is not sufficient if it now points to a different catalog item.
+ // Prefer the ingredient's saved name when it conflicts with the current ID target.
+ if(byId&&(!name||norm(byId.name)===name))return byId;
+ if(name){
+  const matches=(inventory||[]).filter(x=>norm(x.name)===name && x.active!==false);
+  if(matches.length){
+   // Prefer a normal raw ingredient; never silently substitute a different name.
+   return matches.find(x=>x.inventoryKind!=="prepared"&&x.inventoryClass!=="prepared")||matches[0];
+  }
+ }
+ return byId||null;
 }
 function restoreRecipeRows(){
  const rows=[...document.querySelectorAll("#recipeIngredients .recipe-row")];
