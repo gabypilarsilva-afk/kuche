@@ -12193,9 +12193,6 @@ function printCurrentPOSOrder(station){const order=getActivePOSOrder();if(!order
   <div id="contextInfoText" class="context-info-text"></div>
 </div>
 
-
-
-
 </body></html>`);win.document.close();order.lastPrintedAt=new Date().toISOString();savePOSOrders();setTimeout(()=>{win.focus();win.print();},250);}
 function openPOSPayment(){const order=getActivePOSOrder();if(!order||!order.items.length){alert("La comanda está vacía.");return;}const reg=getActiveCashRegister();if(!reg){alert("Debes abrir una caja antes de cobrar una mesa.");openCashFromPOS();return;}posPaymentPanel.classList.add("open");posDiscount.value=Number(order.discount||0);posTipAmount.value=0;posTipMethod.value="efectivo";payCash.value=getOrderTotal(order);payDebit.value=0;payCredit.value=0;payTransfer.value=0;posPaymentNote.value="";updatePOSPaymentCheck();}
 function closePOSPayment(){document.getElementById("posPaymentPanel")?.classList.remove("open");}
@@ -18410,7 +18407,7 @@ function kucheV16InstallInventoryPriceField(){
 const _kucheV16NewProduct=newProduct;
 newProduct=function(){_kucheV16NewProduct();kucheV16InstallInventoryPriceField();if(cost){cost.disabled=false;cost.value="";cost.placeholder="Ej. 1500";}};
 const _kucheV16EditProduct=editProduct;
-editProduct=function(id){_kucheV16EditProduct(id);kucheV16InstallInventoryPriceField();const p=inventory.find(x=>String(x.id)===String(id));if(!p)return;const locked=kucheV16HasPurchaseHistory(p);cost.disabled=locked;cost.value=Number(p.costNet??p.cost??0)||0;const note=cost.closest(".field")?.querySelector(".inline-note");if(note)note.textContent=locked?"Este insumo ya tiene compras. El costo se modifica automáticamente desde Compras para conservar el promedio ponderado.":"Todavía no tiene compras: puedes corregir aquí el precio inicial de referencia.";};
+editProduct=function(id){_kucheV16EditProduct(id);kucheV16InstallInventoryPriceField();const p=inventory.find(x=>String(x.id)===String(id));if(!p)return;const locked=false;cost.disabled=false;cost.value=Number(p.costNet??p.cost??0)||0;const note=cost.closest(".field")?.querySelector(".inline-note");if(note)note.textContent="Puedes corregir el costo vigente aunque existan compras anteriores. El historial se conserva y las próximas compras actualizarán el promedio ponderado.";};
 
 saveProduct=async function(){
  const target=editingId!==null?inventory.find(x=>String(x.id)===String(editingId)):null;
@@ -19488,12 +19485,12 @@ editProduct=function(id){
   kucheV165InstallInventoryVatControl();
   const p=inventory.find(x=>String(x.id)===String(id));if(!p)return;
   if(typeof opsFinalNormalizeProduct==="function")opsFinalNormalizeProduct(p);
-  const locked=typeof kucheV16HasPurchaseHistory==="function"&&kucheV16HasPurchaseHistory(p);
   const vatPct=Number(p.vatPct??kucheV165InventoryVatRate()),net=Number(p.costNet??p.cost??0)||0;
   const gross=Number(p.costGross||0)||net*(1+vatPct/100);
   const control=document.getElementById("inventoryPriceWithoutVat");
-  if(control){control.checked=false;control.disabled=locked;}
-  if(cost){cost.disabled=locked;cost.value=Number(gross.toFixed(2));cost.placeholder="Ej. 1990";}
+  if(control){control.checked=false;control.disabled=false;}
+  if(cost){cost.disabled=false;cost.value=Number(gross.toFixed(2));cost.placeholder="Ej. 1990";}
+  const note=cost?.closest(".field")?.querySelector(".inline-note");if(note)note.textContent="Costo editable por administración. Las compras históricas se conservan; las próximas compras recalcularán el promedio ponderado.";
   kucheV165UpdateInventoryVatPreview();
 };
 
@@ -19501,7 +19498,8 @@ const _kucheV165SaveProduct=saveProduct;
 saveProduct=async function(){
   kucheV165InstallInventoryVatControl();
   const target=editingId!==null?inventory.find(x=>String(x.id)===String(editingId)):null;
-  const mayEditCost=!target||!(typeof kucheV16HasPurchaseHistory==="function"&&kucheV16HasPurchaseHistory(target));
+  // El costo vigente puede corregirse aunque existan compras. El historial no se elimina.
+  const mayEditCost=true;
   const enteredValue=document.getElementById("cost")?.value??"";
   if(mayEditCost){
     const c=kucheV165InventoryPriceCalculation();
@@ -21751,10 +21749,9 @@ function draft(){
  const kind=$('inventoryItemKind').value||'ingredient';
  if(!['ingredient','supply'].includes(kind))throw Error('Edita las preparaciones desde su receta base.');
  Object.assign(p,{inventoryClass:kind,inventoryKind:'raw',sourceRecipeId:null,countFrequency:'weekly'});
- // V30.9: el administrador puede corregir el costo vigente aunque exista historial.
- // El historial de compras no se elimina; las compras futuras volverán a recalcular el promedio ponderado.
+ // El administrador puede corregir el costo vigente sin borrar el historial de compras.
  const locked=false;
- if(!locked){num('cost');const price=kucheV165InventoryPriceCalculation();Object.assign(p,{cost:price.net,costNet:price.net,costGross:price.gross,vatPct:price.vatPct});}
+ num('cost');const price=kucheV165InventoryPriceCalculation();Object.assign(p,{cost:price.net,costNet:price.net,costGross:price.gross,vatPct:price.vatPct});
  const settings=window.v186CollectMaterialSettings(p);Object.assign(p,settings);
  const conversions=settings.portionFormats.map(f=>({id:f.id,name:f.name,baseQty:window.v186CountMath.convert(f.quantity,f.unit,p.baseUnit)}));
  p.conversions=window.kuchePackMergeConversions(p,conversions);p.portionCountBreakdown={};
@@ -25409,28 +25406,6 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();
 </script>
-<script id="kuche-v309-cost-edit-fix">
-(function(){
-'use strict';
-const $=id=>document.getElementById(id);
-function normalize(p){if(typeof opsFinalNormalizeProduct==='function')opsFinalNormalizeProduct(p);return p;}
-function enableCostField(){
- const field=$('cost');if(!field)return;
- field.disabled=false;field.removeAttribute('disabled');field.min='0';field.step='0.01';
- const note=field.closest('.field')?.querySelector('.inline-note');
- if(note)note.textContent='Puedes corregir el precio del formato. El historial de compras se conserva; la próxima compra actualizará el costo promedio ponderado.';
-}
-const prevNew=window.newProduct;
-if(typeof prevNew==='function')window.newProduct=function(){const r=prevNew.apply(this,arguments);setTimeout(()=>{enableCostField();if($('cost'))$('cost').value='0';},0);return r;};
-const prevEdit=window.editProduct;
-if(typeof prevEdit==='function')window.editProduct=function(id){const r=prevEdit.apply(this,arguments);setTimeout(()=>{const p=(typeof inventory!=='undefined'?inventory:[]).find(x=>String(x.id)===String(id));enableCostField();if(p){normalize(p);const gross=Number(p.costGross||0)||Number(p.costNet??p.cost??0)*(1+Number(p.vatPct??costSettings?.vat??19)/100);if($('cost'))$('cost').value=String(Number(gross.toFixed(2)));if(typeof kucheV165UpdateInventoryVatPreview==='function')kucheV165UpdateInventoryVatPreview();}},0);return r;};
-// La rutina final de guardado ya realiza escritura verificada en Supabase.
-// Se mantiene su flujo atómico y solo se garantiza que el valor pueda leerse.
-const form=$('inventoryForm');
-if(form){form.addEventListener('focusin',e=>{if(e.target===$('cost'))enableCostField();});}
-setTimeout(enableCostField,1700);
-window.KucheV309CostFix={version:'30.9',enableCostField};
-})();
-</script>
+<!-- KUCHE V30.10: corrección real de edición y persistencia de costos vigentes -->
 </body>
 </html>
