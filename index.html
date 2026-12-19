@@ -6531,9 +6531,7 @@ updatedAt:new Date().toISOString()
 if(editingRecipeId!==null){
 
 const index=
-recipes.findIndex(item=>
-item.id===editingRecipeId
-);
+recipes.findIndex(item=>String(item.id)===String(editingRecipeId));
 
 if(index!==-1){
 
@@ -6562,7 +6560,7 @@ updateRecipeStats();
 function editRecipe(id){
 
 const recipe=
-recipes.find(item=>item.id===id);
+recipes.find(item=>String(item.id)===String(id));
 
 if(!recipe){
 return;
