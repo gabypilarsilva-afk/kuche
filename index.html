@@ -12268,6 +12268,53 @@ function printCurrentPOSOrder(station){const order=getActivePOSOrder();if(!order
 })();
 </script>
 
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<script id="kuche-v3019-login-button-repair">
+(function(){
+ 'use strict';
+ let busy=false;
+ async function runLogin(ev){
+  if(ev){ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();}
+  const btn=document.getElementById('loginSubmitButton');
+  if(busy)return;
+  if(typeof window.loginKuche!=='function'){
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo iniciar el módulo de acceso. Recarga la página e inténtalo nuevamente.';box.style.display='block';}
+   return;
+  }
+  busy=true;if(btn){btn.disabled=true;btn.textContent='Ingresando…';}
+  try{
+   await Promise.resolve(window.loginKuche());
+  }catch(err){
+   console.error('KÜCHE V30.19: error al ingresar',err);
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo completar el ingreso: '+(err&&err.message?err.message:'error inesperado')+'. Revisa la conexión e inténtalo nuevamente.';box.style.display='block';}
+  }finally{
+   busy=false;
+   if(btn){btn.disabled=false;btn.textContent='Ingresar';}
+  }
+ }
+ function bind(){
+  const btn=document.getElementById('loginSubmitButton');
+  if(btn&&!btn.dataset.kucheV3019Bound){
+   btn.dataset.kucheV3019Bound='1';btn.type='button';
+   btn.addEventListener('click',runLogin,true);
+   btn.onclick=null;
+  }
+  ['adminLoginEmail','adminLoginPassword'].forEach(id=>{
+   const el=document.getElementById(id);
+   if(el&&!el.dataset.kucheV3019EnterBound){
+    el.dataset.kucheV3019EnterBound='1';
+    el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const b=document.getElementById('loginSubmitButton');if(b)b.click();}},true);
+   }
+  });
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind,{once:true});else bind();
+ window.addEventListener('load',bind,{once:true});
+})();
+</script>
+
 </body></html>`);win.document.close();order.lastPrintedAt=new Date().toISOString();savePOSOrders();setTimeout(()=>{win.focus();win.print();},250);}
 function openPOSPayment(){const order=getActivePOSOrder();if(!order||!order.items.length){alert("La comanda está vacía.");return;}const reg=getActiveCashRegister();if(!reg){alert("Debes abrir una caja antes de cobrar una mesa.");openCashFromPOS();return;}posPaymentPanel.classList.add("open");posDiscount.value=Number(order.discount||0);posTipAmount.value=0;posTipMethod.value="efectivo";payCash.value=getOrderTotal(order);payDebit.value=0;payCredit.value=0;payTransfer.value=0;posPaymentNote.value="";updatePOSPaymentCheck();}
 function closePOSPayment(){document.getElementById("posPaymentPanel")?.classList.remove("open");}
@@ -12486,6 +12533,53 @@ printCurrentPOSOrder = function(station){
 })();
 </script>
 
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<script id="kuche-v3019-login-button-repair">
+(function(){
+ 'use strict';
+ let busy=false;
+ async function runLogin(ev){
+  if(ev){ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();}
+  const btn=document.getElementById('loginSubmitButton');
+  if(busy)return;
+  if(typeof window.loginKuche!=='function'){
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo iniciar el módulo de acceso. Recarga la página e inténtalo nuevamente.';box.style.display='block';}
+   return;
+  }
+  busy=true;if(btn){btn.disabled=true;btn.textContent='Ingresando…';}
+  try{
+   await Promise.resolve(window.loginKuche());
+  }catch(err){
+   console.error('KÜCHE V30.19: error al ingresar',err);
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo completar el ingreso: '+(err&&err.message?err.message:'error inesperado')+'. Revisa la conexión e inténtalo nuevamente.';box.style.display='block';}
+  }finally{
+   busy=false;
+   if(btn){btn.disabled=false;btn.textContent='Ingresar';}
+  }
+ }
+ function bind(){
+  const btn=document.getElementById('loginSubmitButton');
+  if(btn&&!btn.dataset.kucheV3019Bound){
+   btn.dataset.kucheV3019Bound='1';btn.type='button';
+   btn.addEventListener('click',runLogin,true);
+   btn.onclick=null;
+  }
+  ['adminLoginEmail','adminLoginPassword'].forEach(id=>{
+   const el=document.getElementById(id);
+   if(el&&!el.dataset.kucheV3019EnterBound){
+    el.dataset.kucheV3019EnterBound='1';
+    el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const b=document.getElementById('loginSubmitButton');if(b)b.click();}},true);
+   }
+  });
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind,{once:true});else bind();
+ window.addEventListener('load',bind,{once:true});
+})();
+</script>
+
 </body></html>`);win.document.close();order.lastPrintedAt=new Date().toISOString();savePOSOrders();renderPOS();renderKDS();setTimeout(()=>{win.focus();win.print();},250);
 };
 
@@ -12690,6 +12784,53 @@ printCurrentPOSOrder = function(station){
  function start(){bindForm();bindMaterialSave();addAuditButton();}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
  window.addEventListener('load',start,{once:true});
+})();
+</script>
+
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<script id="kuche-v3019-login-button-repair">
+(function(){
+ 'use strict';
+ let busy=false;
+ async function runLogin(ev){
+  if(ev){ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();}
+  const btn=document.getElementById('loginSubmitButton');
+  if(busy)return;
+  if(typeof window.loginKuche!=='function'){
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo iniciar el módulo de acceso. Recarga la página e inténtalo nuevamente.';box.style.display='block';}
+   return;
+  }
+  busy=true;if(btn){btn.disabled=true;btn.textContent='Ingresando…';}
+  try{
+   await Promise.resolve(window.loginKuche());
+  }catch(err){
+   console.error('KÜCHE V30.19: error al ingresar',err);
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo completar el ingreso: '+(err&&err.message?err.message:'error inesperado')+'. Revisa la conexión e inténtalo nuevamente.';box.style.display='block';}
+  }finally{
+   busy=false;
+   if(btn){btn.disabled=false;btn.textContent='Ingresar';}
+  }
+ }
+ function bind(){
+  const btn=document.getElementById('loginSubmitButton');
+  if(btn&&!btn.dataset.kucheV3019Bound){
+   btn.dataset.kucheV3019Bound='1';btn.type='button';
+   btn.addEventListener('click',runLogin,true);
+   btn.onclick=null;
+  }
+  ['adminLoginEmail','adminLoginPassword'].forEach(id=>{
+   const el=document.getElementById(id);
+   if(el&&!el.dataset.kucheV3019EnterBound){
+    el.dataset.kucheV3019EnterBound='1';
+    el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const b=document.getElementById('loginSubmitButton');if(b)b.click();}},true);
+   }
+  });
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind,{once:true});else bind();
+ window.addEventListener('load',bind,{once:true});
 })();
 </script>
 
@@ -14124,6 +14265,53 @@ printCurrentPOSOrder=function(station="all"){
 })();
 </script>
 
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<script id="kuche-v3019-login-button-repair">
+(function(){
+ 'use strict';
+ let busy=false;
+ async function runLogin(ev){
+  if(ev){ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();}
+  const btn=document.getElementById('loginSubmitButton');
+  if(busy)return;
+  if(typeof window.loginKuche!=='function'){
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo iniciar el módulo de acceso. Recarga la página e inténtalo nuevamente.';box.style.display='block';}
+   return;
+  }
+  busy=true;if(btn){btn.disabled=true;btn.textContent='Ingresando…';}
+  try{
+   await Promise.resolve(window.loginKuche());
+  }catch(err){
+   console.error('KÜCHE V30.19: error al ingresar',err);
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo completar el ingreso: '+(err&&err.message?err.message:'error inesperado')+'. Revisa la conexión e inténtalo nuevamente.';box.style.display='block';}
+  }finally{
+   busy=false;
+   if(btn){btn.disabled=false;btn.textContent='Ingresar';}
+  }
+ }
+ function bind(){
+  const btn=document.getElementById('loginSubmitButton');
+  if(btn&&!btn.dataset.kucheV3019Bound){
+   btn.dataset.kucheV3019Bound='1';btn.type='button';
+   btn.addEventListener('click',runLogin,true);
+   btn.onclick=null;
+  }
+  ['adminLoginEmail','adminLoginPassword'].forEach(id=>{
+   const el=document.getElementById(id);
+   if(el&&!el.dataset.kucheV3019EnterBound){
+    el.dataset.kucheV3019EnterBound='1';
+    el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const b=document.getElementById('loginSubmitButton');if(b)b.click();}},true);
+   }
+  });
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind,{once:true});else bind();
+ window.addEventListener('load',bind,{once:true});
+})();
+</script>
+
 </body></html>`);
  win.document.close();
  order.lastPrintedAt=new Date().toISOString();
@@ -14641,6 +14829,53 @@ function printKucheTicket(stationName,order,items,width=80,test=false){
  function start(){bindForm();bindMaterialSave();addAuditButton();}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
  window.addEventListener('load',start,{once:true});
+})();
+</script>
+
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<script id="kuche-v3019-login-button-repair">
+(function(){
+ 'use strict';
+ let busy=false;
+ async function runLogin(ev){
+  if(ev){ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();}
+  const btn=document.getElementById('loginSubmitButton');
+  if(busy)return;
+  if(typeof window.loginKuche!=='function'){
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo iniciar el módulo de acceso. Recarga la página e inténtalo nuevamente.';box.style.display='block';}
+   return;
+  }
+  busy=true;if(btn){btn.disabled=true;btn.textContent='Ingresando…';}
+  try{
+   await Promise.resolve(window.loginKuche());
+  }catch(err){
+   console.error('KÜCHE V30.19: error al ingresar',err);
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo completar el ingreso: '+(err&&err.message?err.message:'error inesperado')+'. Revisa la conexión e inténtalo nuevamente.';box.style.display='block';}
+  }finally{
+   busy=false;
+   if(btn){btn.disabled=false;btn.textContent='Ingresar';}
+  }
+ }
+ function bind(){
+  const btn=document.getElementById('loginSubmitButton');
+  if(btn&&!btn.dataset.kucheV3019Bound){
+   btn.dataset.kucheV3019Bound='1';btn.type='button';
+   btn.addEventListener('click',runLogin,true);
+   btn.onclick=null;
+  }
+  ['adminLoginEmail','adminLoginPassword'].forEach(id=>{
+   const el=document.getElementById(id);
+   if(el&&!el.dataset.kucheV3019EnterBound){
+    el.dataset.kucheV3019EnterBound='1';
+    el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const b=document.getElementById('loginSubmitButton');if(b)b.click();}},true);
+   }
+  });
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind,{once:true});else bind();
+ window.addEventListener('load',bind,{once:true});
 })();
 </script>
 
@@ -22735,6 +22970,53 @@ function printWindow(title,body,existing){
 })();
 </script>
 
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<script id="kuche-v3019-login-button-repair">
+(function(){
+ 'use strict';
+ let busy=false;
+ async function runLogin(ev){
+  if(ev){ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();}
+  const btn=document.getElementById('loginSubmitButton');
+  if(busy)return;
+  if(typeof window.loginKuche!=='function'){
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo iniciar el módulo de acceso. Recarga la página e inténtalo nuevamente.';box.style.display='block';}
+   return;
+  }
+  busy=true;if(btn){btn.disabled=true;btn.textContent='Ingresando…';}
+  try{
+   await Promise.resolve(window.loginKuche());
+  }catch(err){
+   console.error('KÜCHE V30.19: error al ingresar',err);
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo completar el ingreso: '+(err&&err.message?err.message:'error inesperado')+'. Revisa la conexión e inténtalo nuevamente.';box.style.display='block';}
+  }finally{
+   busy=false;
+   if(btn){btn.disabled=false;btn.textContent='Ingresar';}
+  }
+ }
+ function bind(){
+  const btn=document.getElementById('loginSubmitButton');
+  if(btn&&!btn.dataset.kucheV3019Bound){
+   btn.dataset.kucheV3019Bound='1';btn.type='button';
+   btn.addEventListener('click',runLogin,true);
+   btn.onclick=null;
+  }
+  ['adminLoginEmail','adminLoginPassword'].forEach(id=>{
+   const el=document.getElementById(id);
+   if(el&&!el.dataset.kucheV3019EnterBound){
+    el.dataset.kucheV3019EnterBound='1';
+    el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const b=document.getElementById('loginSubmitButton');if(b)b.click();}},true);
+   }
+  });
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind,{once:true});else bind();
+ window.addEventListener('load',bind,{once:true});
+})();
+</script>
+
 </body></html>');win.document.close();setTimeout(function(){win.focus();win.print();},250);return win;
 }
 function orderLines(order){return (order.items||[]).filter(function(i){return !i.promotionComponent;}).map(function(i){return '<div class="line"><span>'+Number(i.quantity||0)+' × '+esc(i.recipeName)+'</span><strong>'+money(Number(i.quantity||0)*Number(i.unitPrice||0))+'</strong></div>'+(i.notes?'<div class="muted">'+esc(i.notes)+'</div>':'');}).join('');}
@@ -24776,6 +25058,53 @@ function splitTickets(){const order=typeof getActivePOSOrder==='function'?getAct
 })();
 </script>
 
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<script id="kuche-v3019-login-button-repair">
+(function(){
+ 'use strict';
+ let busy=false;
+ async function runLogin(ev){
+  if(ev){ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();}
+  const btn=document.getElementById('loginSubmitButton');
+  if(busy)return;
+  if(typeof window.loginKuche!=='function'){
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo iniciar el módulo de acceso. Recarga la página e inténtalo nuevamente.';box.style.display='block';}
+   return;
+  }
+  busy=true;if(btn){btn.disabled=true;btn.textContent='Ingresando…';}
+  try{
+   await Promise.resolve(window.loginKuche());
+  }catch(err){
+   console.error('KÜCHE V30.19: error al ingresar',err);
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo completar el ingreso: '+(err&&err.message?err.message:'error inesperado')+'. Revisa la conexión e inténtalo nuevamente.';box.style.display='block';}
+  }finally{
+   busy=false;
+   if(btn){btn.disabled=false;btn.textContent='Ingresar';}
+  }
+ }
+ function bind(){
+  const btn=document.getElementById('loginSubmitButton');
+  if(btn&&!btn.dataset.kucheV3019Bound){
+   btn.dataset.kucheV3019Bound='1';btn.type='button';
+   btn.addEventListener('click',runLogin,true);
+   btn.onclick=null;
+  }
+  ['adminLoginEmail','adminLoginPassword'].forEach(id=>{
+   const el=document.getElementById(id);
+   if(el&&!el.dataset.kucheV3019EnterBound){
+    el.dataset.kucheV3019EnterBound='1';
+    el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const b=document.getElementById('loginSubmitButton');if(b)b.click();}},true);
+   }
+  });
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind,{once:true});else bind();
+ window.addEventListener('load',bind,{once:true});
+})();
+</script>
+
 </body></html>`);popup.document.close();popup.focus();popup.print();}
 function moveTable(){close();if(typeof showPage==='function'){showPage('commandas');setTimeout(()=>{if(typeof openTableTransferPanel==='function')openTableTransferPanel();},200);}else throw Error('No se encontró el POS original');}
 function playBeep(){if(!state.audioEnabled)return;try{const Ctx=window.AudioContext||window.webkitAudioContext;if(!state.audio)state.audio=new Ctx();if(state.audio.state==='suspended')state.audio.resume();for(const [at,pitch] of [[0,840],[.18,1120]]){const osc=state.audio.createOscillator(),gain=state.audio.createGain(),t=state.audio.currentTime+at;osc.type='sine';osc.frequency.value=pitch;gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(.18,t+.015);gain.gain.exponentialRampToValueAtTime(.0001,t+.14);osc.connect(gain);gain.connect(state.audio.destination);osc.start(t);osc.stop(t+.16);}}catch(e){console.warn('Audio no autorizado:',e);}}
@@ -25453,6 +25782,53 @@ function printSplit(){let data;try{data=computeSplit();}catch(e){return alert(e.
  function start(){bindForm();bindMaterialSave();addAuditButton();}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
  window.addEventListener('load',start,{once:true});
+})();
+</script>
+
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<script id="kuche-v3019-login-button-repair">
+(function(){
+ 'use strict';
+ let busy=false;
+ async function runLogin(ev){
+  if(ev){ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();}
+  const btn=document.getElementById('loginSubmitButton');
+  if(busy)return;
+  if(typeof window.loginKuche!=='function'){
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo iniciar el módulo de acceso. Recarga la página e inténtalo nuevamente.';box.style.display='block';}
+   return;
+  }
+  busy=true;if(btn){btn.disabled=true;btn.textContent='Ingresando…';}
+  try{
+   await Promise.resolve(window.loginKuche());
+  }catch(err){
+   console.error('KÜCHE V30.19: error al ingresar',err);
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo completar el ingreso: '+(err&&err.message?err.message:'error inesperado')+'. Revisa la conexión e inténtalo nuevamente.';box.style.display='block';}
+  }finally{
+   busy=false;
+   if(btn){btn.disabled=false;btn.textContent='Ingresar';}
+  }
+ }
+ function bind(){
+  const btn=document.getElementById('loginSubmitButton');
+  if(btn&&!btn.dataset.kucheV3019Bound){
+   btn.dataset.kucheV3019Bound='1';btn.type='button';
+   btn.addEventListener('click',runLogin,true);
+   btn.onclick=null;
+  }
+  ['adminLoginEmail','adminLoginPassword'].forEach(id=>{
+   const el=document.getElementById(id);
+   if(el&&!el.dataset.kucheV3019EnterBound){
+    el.dataset.kucheV3019EnterBound='1';
+    el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const b=document.getElementById('loginSubmitButton');if(b)b.click();}},true);
+   }
+  });
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind,{once:true});else bind();
+ window.addEventListener('load',bind,{once:true});
 })();
 </script>
 
@@ -26253,6 +26629,53 @@ window.__kucheV209Recovery={resolveIngredient,restoreRecipeRows,dedupeDailyPrepa
  function start(){bindForm();bindMaterialSave();addAuditButton();}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
  window.addEventListener('load',start,{once:true});
+})();
+</script>
+
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<!-- KUCHE V30.19: recuperación del botón de acceso -->
+<script id="kuche-v3019-login-button-repair">
+(function(){
+ 'use strict';
+ let busy=false;
+ async function runLogin(ev){
+  if(ev){ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();}
+  const btn=document.getElementById('loginSubmitButton');
+  if(busy)return;
+  if(typeof window.loginKuche!=='function'){
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo iniciar el módulo de acceso. Recarga la página e inténtalo nuevamente.';box.style.display='block';}
+   return;
+  }
+  busy=true;if(btn){btn.disabled=true;btn.textContent='Ingresando…';}
+  try{
+   await Promise.resolve(window.loginKuche());
+  }catch(err){
+   console.error('KÜCHE V30.19: error al ingresar',err);
+   const box=document.getElementById('loginError');
+   if(box){box.textContent='No se pudo completar el ingreso: '+(err&&err.message?err.message:'error inesperado')+'. Revisa la conexión e inténtalo nuevamente.';box.style.display='block';}
+  }finally{
+   busy=false;
+   if(btn){btn.disabled=false;btn.textContent='Ingresar';}
+  }
+ }
+ function bind(){
+  const btn=document.getElementById('loginSubmitButton');
+  if(btn&&!btn.dataset.kucheV3019Bound){
+   btn.dataset.kucheV3019Bound='1';btn.type='button';
+   btn.addEventListener('click',runLogin,true);
+   btn.onclick=null;
+  }
+  ['adminLoginEmail','adminLoginPassword'].forEach(id=>{
+   const el=document.getElementById(id);
+   if(el&&!el.dataset.kucheV3019EnterBound){
+    el.dataset.kucheV3019EnterBound='1';
+    el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const b=document.getElementById('loginSubmitButton');if(b)b.click();}},true);
+   }
+  });
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind,{once:true});else bind();
+ window.addEventListener('load',bind,{once:true});
 })();
 </script>
 
