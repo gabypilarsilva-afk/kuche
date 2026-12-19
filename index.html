@@ -25519,5 +25519,73 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   window.addEventListener("load",install,{once:true});
 })();
 </script>
+
+<script id="kuche-login-runtime-guard">
+(function(){
+  "use strict";
+  function loginMessage(message){
+    var box=document.getElementById("loginError");
+    if(box){
+      box.textContent=message;
+      box.style.display="block";
+      box.style.background="";
+      box.style.color="";
+    }
+  }
+  function bridgeLogin(){
+    var button=document.getElementById("loginSubmitButton");
+    if(button){
+      button.type="button";
+      button.disabled=false;
+      button.onclick=function(ev){
+        if(ev)ev.preventDefault();
+        button.disabled=true;
+        loginMessage("Conectando con KÜCHE…");
+        Promise.resolve().then(function(){
+          if(typeof window.loginKuche!=="function"){
+            throw new Error("La función de ingreso no quedó disponible al cargar el sistema.");
+          }
+          return window.loginKuche();
+        }).catch(function(err){
+          console.error("[KÜCHE] Error al ingresar:",err);
+          loginMessage("No se pudo iniciar el ingreso. "+(err&&err.message?err.message:"Revisa la conexión y vuelve a intentar."));
+        }).finally(function(){
+          button.disabled=false;
+        });
+      };
+    }
+  }
+
+  // Las declaraciones de funciones de scripts clásicos son globales; exponerla
+  // explícitamente evita depender de la resolución implícita del onclick HTML.
+  try{
+    if(typeof loginKuche==="function") window.loginKuche=loginKuche;
+  }catch(err){
+    console.error("[KÜCHE] No se pudo enlazar loginKuche:",err);
+  }
+
+  if(document.readyState==="loading"){
+    document.addEventListener("DOMContentLoaded",bridgeLogin,{once:true});
+  }else{
+    bridgeLogin();
+  }
+
+  window.addEventListener("error",function(ev){
+    console.error("[KÜCHE] Error JavaScript:",ev.error||ev.message);
+    var overlay=document.getElementById("loginOverlay");
+    if(overlay && !overlay.classList.contains("hidden")){
+      loginMessage("Se produjo un error al cargar el sistema. Actualiza la página; si continúa, revisa la consola del navegador.");
+    }
+  });
+  window.addEventListener("unhandledrejection",function(ev){
+    console.error("[KÜCHE] Promesa rechazada:",ev.reason);
+    var overlay=document.getElementById("loginOverlay");
+    if(overlay && !overlay.classList.contains("hidden")){
+      loginMessage("Falló una operación de inicio de sesión. "+(ev.reason&&ev.reason.message?ev.reason.message:"Revisa la conexión."));
+    }
+  });
+})();
+</script>
+
 </body>
 </html>
