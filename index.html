@@ -6132,21 +6132,17 @@ calculateRecipe();
 
 
 if(existing){
-
-select.value=String(existing.productId);
-
-quantityInput.value=existing.quantity;
-
-const product=
-inventory.find(item=>
-String(item.id)===String(existing.productId)
-);
-
-unitInput.value=
-product
-?product.unit
-:existing.unit||"";
-
+const savedId=existing.productId??existing.product_id??existing.inventoryId??existing.materialId??existing.material_id??"";
+const savedName=String(existing.productName??existing.product_name??existing.name??existing.label??"").trim();
+let product=inventory.find(item=>String(item.id)===String(savedId));
+if(!product&&savedName){product=inventory.find(item=>String(item.name||"").trim().toLocaleLowerCase("es")===savedName.toLocaleLowerCase("es"));}
+if(product){select.value=String(product.id);}else if(savedId!==""){
+const option=document.createElement("option");option.value=String(savedId);option.textContent=savedName||("Insumo guardado · "+savedId);select.appendChild(option);select.value=String(savedId);
+}else if(savedName){const option=document.createElement("option");option.value="__saved__"+savedName;option.textContent=savedName+" · revisar vínculo de materia prima";select.appendChild(option);select.value=option.value;}
+quantityInput.value=existing.quantity??existing.amount??existing.qty??1;
+unitInput.value=product?.unit||existing.recipeUnit||existing.unit||existing.unitName||"";
+const savedCost=Number(existing.cost??existing.totalCost??existing.lineCost??0);
+const costField=row.querySelector(".recipeIngredientCost");if(!product&&savedCost>0&&costField)costField.value="$"+formatMoney(savedCost);
 }
 
 
@@ -23871,10 +23867,55 @@ function panel(){const page=document.getElementById('recipes');if(!page)return;l
 document.getElementById('recipeRetryProtected').onclick=()=>flush();document.getElementById('recipeCheckProtected').onclick=()=>loadCloud();document.getElementById('recipeExportProtected').onclick=()=>{const blob=new Blob([JSON.stringify({exportedAt:new Date().toISOString(),organizationId:org(),recipes,protection:read()},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='KUCHE_respaldo_recetas_'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};}
 async function getRows(organization){const all=[];for(let start=0;;start+=500){const {data,error}=await kucheCloud.from('recipe_guides').select('*').eq('organization_id',organization).order('id',{ascending:true}).range(start,start+499);if(error)throw error;all.push(...(data||[]));if(!data||data.length<500)return all;}}
 function fromCloud(r){return {...clone(r),id:r.source_local_id??r.id,cloudGuideId:r.id,recipeType:r.recipe_type==='mise'||/preparacion base|receta base/.test(norm(r.category))?'mise':r.recipe_type||'sale',yield:r.yield_qty,outputUnit:r.output_unit,baseComponents:r.base_components||[],storageMethod:r.storage_method,shelfLifeDays:r.shelf_life_days,crossAllergens:r.cross_contact_allergens||[],operationalNotes:r.notes,expectedYieldPct:r.expected_yield_pct,prepMinutes:r.prep_active_minutes,cookMinutes:r.cook_minutes,assemblyMinutes:r.assembly_minutes,serviceTargetMinutes:r.service_target_minutes};}
-async function loadCloud(){if(!can()||!org()||!kucheCloud)return;const organization=org();try{const rows=await getRows(organization);if(org()!==organization)return;const d=read(),additions=[];for(const row of rows){if(row.active===false)continue;const r=fromCloud(row),id=String(r.id);if(d.deleted[id]||d.pending[id])continue;const existing=recipes.find(x=>String(x.id)===id||String(x.cloudGuideId)===String(row.id));if(existing){if(stamp(existing)===stamp(r))d.confirmed[String(existing.id)]={stamp:stamp(existing),at:new Date().toISOString()};continue;}if(complete(r)&&!recipes.some(x=>norm(x.name)===norm(r.name))&&!additions.some(x=>norm(x.name)===norm(r.name)))additions.push(r);}
-if(additions.length){snapshot('Antes de cargar recetas faltantes desde la nube');const next=[...recipes,...additions];localStorage.setItem('kucheRecipes',JSON.stringify(next));recipes=next;for(const r of additions)d.confirmed[String(r.id)]={stamp:stamp(r),at:new Date().toISOString()};}
-// Preserve versions written by the backup above.
-const latest=read();latest.confirmed={...d.confirmed,...latest.confirmed};for(const r of additions)latest.confirmed[String(r.id)]=d.confirmed[String(r.id)];write(latest);readMessage='Consulta completa: '+rows.length+' fichas en la nube; '+additions.length+' recetas faltantes cargadas. Las recetas locales se conservaron.';lastError='';if(additions.length&&typeof renderRecipes==='function')renderRecipes();}catch(e){lastError='No se pudo comprobar la nube: '+e.message+'. Tus recetas locales se conservaron.';}panel();}
+async function loadCloud(){
+if(!can()||!org()||!kucheCloud)return;
+const organization=org();
+try{
+ const rows=await getRows(organization);
+ if(org()!==organization)return;
+ const d=read(),next=recipes.map(x=>clone(x)),additions=[];
+ let refreshed=0,keptLocal=0;
+ for(const row of rows){
+  if(row.active===false)continue;
+  const cloudRecipe=fromCloud(row),id=String(cloudRecipe.id);
+  if(d.deleted[id]||d.pending[id]){keptLocal++;continue;}
+  const index=next.findIndex(x=>String(x.id)===id||String(x.cloudGuideId)===String(row.id));
+  if(index>=0){
+   const local=next[index],localId=local.id;
+   const confirmed=d.confirmed[String(localId)]||d.confirmed[id];
+   // Si la ficha local cambió después de la última confirmación, se conserva para no pisar ediciones locales.
+   const localChanged=!!confirmed&&stamp(local)!==confirmed.stamp;
+   if(localChanged){keptLocal++;continue;}
+   // Supabase completa/actualiza los campos operativos de la receta existente,
+   // manteniendo el ID local usado por las comandas y referencias internas.
+   const merged={...local,...cloudRecipe,id:localId,cloudGuideId:row.id};
+   merged.ingredients=Array.isArray(cloudRecipe.ingredients)?clone(cloudRecipe.ingredients):(Array.isArray(local.ingredients)?local.ingredients:[]);
+   merged.baseComponents=Array.isArray(cloudRecipe.baseComponents)?clone(cloudRecipe.baseComponents):(Array.isArray(local.baseComponents)?local.baseComponents:[]);
+   merged.extras=Array.isArray(cloudRecipe.extras)?clone(cloudRecipe.extras):(Array.isArray(local.extras)?local.extras:[]);
+   next[index]=merged;
+   d.confirmed[String(localId)]={stamp:stamp(merged),at:new Date().toISOString()};
+   refreshed++;
+   continue;
+  }
+  if(complete(cloudRecipe)&&!next.some(x=>norm(x.name)===norm(cloudRecipe.name))&&!additions.some(x=>norm(x.name)===norm(cloudRecipe.name))){additions.push(cloudRecipe);}
+ }
+ if(refreshed||additions.length){
+  snapshot('Antes de reconciliar recetas existentes y faltantes desde Supabase');
+  const combined=[...next,...additions];
+  localStorage.setItem('kucheRecipes',JSON.stringify(combined));
+  recipes=combined;
+  for(const r of additions)d.confirmed[String(r.id)]={stamp:stamp(r),at:new Date().toISOString()};
+ }
+ const latest=read();
+ latest.confirmed={...d.confirmed,...latest.confirmed};
+ for(const r of additions)latest.confirmed[String(r.id)]=d.confirmed[String(r.id)];
+ write(latest);
+ readMessage=`Consulta completa: ${rows.length} fichas en la nube; ${refreshed} recetas existentes actualizadas; ${additions.length} faltantes cargadas; ${keptLocal} fichas locales protegidas.`;
+ lastError='';
+ if((refreshed||additions.length)&&typeof renderRecipes==='function')renderRecipes();
+}catch(e){lastError='No se pudo comprobar la nube: '+(e?.message||String(e))+'. Tus recetas locales se conservaron.';}
+panel();
+}
 async function flush(){if(running||!can()||!org()||!kucheCloud)return false;running=true;const organization=org();try{const entries=Object.entries(read().pending);for(const [id,job] of entries){if(org()!==organization)break;try{if(job.kind==='delete'){const {error}=await kucheCloud.from('recipe_guides').update({active:false}).eq('organization_id',organization).eq('source_local_id',id);if(error)throw error;const {data,error:err}=await kucheCloud.from('recipe_guides').select('active').eq('organization_id',organization).eq('source_local_id',id);if(err)throw err;if((data||[]).some(r=>r.active!==false))throw Error('La desactivación no quedó confirmada.');}else{const r=job.recipe,payload={organization_id:organization,source_local_id:id,...core(r),storage_method:r.storageMethod||null,shelf_life_days:Number(r.shelfLifeDays||0),allergens:r.allergens||[],cross_contact_allergens:r.crossAllergens||[],notes:r.operationalNotes||r.notes||null,station:typeof getRecipeStation==='function'?getRecipeStation(r):r.station||null,expected_yield_pct:Number(r.expectedYieldPct||100),prep_active_minutes:Number(r.prepMinutes||0),cook_minutes:Number(r.cookMinutes||0),assembly_minutes:Number(r.assemblyMinutes||0),service_target_minutes:Number(r.serviceTargetMinutes||10),extras:r.extras||[],active:true};const {error}=await kucheCloud.from('recipe_guides').upsert(payload,{onConflict:'organization_id,source_local_id'});if(error)throw error;const {data,error:err}=await kucheCloud.from('recipe_guides').select('*').eq('organization_id',organization).eq('source_local_id',id).single();if(err)throw err;if(!data||data.active!==true||stamp(fromCloud(data))!==job.stamp)throw Error('La lectura de comprobación no coincide con la ficha guardada.');}
 if(org()!==organization)break;const d=read();if(JSON.stringify(d.pending[id])===JSON.stringify(job)){delete d.pending[id];if(job.kind==='save')d.confirmed[id]={stamp:job.stamp,at:new Date().toISOString()};write(d);}lastError='';}catch(e){lastError='Pendiente de sincronizar: '+e.message;}}}catch(e){lastError=e.message;}finally{running=false;panel();}return !lastError;}
 const oldSave=saveRecipe;saveRecipe=async function(){if(!can())return oldSave.apply(this,arguments);try{snapshot('Antes de crear o editar una receta');}catch(e){alert('No se guardó la receta: '+e.message);return;}try{return await oldSave.apply(this,arguments);}catch(e){lastError=e.message;alert('No se pudo completar el guardado: '+e.message);}finally{panel();}};
@@ -25425,33 +25466,40 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <!-- KUCHE V30.12: identificación visible y protección del editor de recetas -->
 <script id="kuche-v3012-final-recipe-editor-guard">
 (function(){
-  "use strict";
-  function install(){
-    if(typeof window.editRecipe!=="function" || window.editRecipe.__kucheV3012Guard)return;
-    const previous=window.editRecipe;
-    const guarded=function(id){
-      try{
-        const result=previous.apply(this,arguments);
-        const recipe=(window.recipes||[]).find(item=>String(item.id)===String(id));
-        if(!recipe)return result;
-        const form=document.getElementById("recipeForm");
-        if(form && !form.classList.contains("open"))form.classList.add("open");
-        const title=document.getElementById("recipeFormTitle");
-        if(title)title.textContent="Editar receta";
-        if(typeof window.calculateRecipe==="function")window.calculateRecipe();
-        return result;
-      }catch(error){
-        console.error("KÜCHE: error al abrir la receta para editar",error);
-        alert("No se pudo abrir la receta para editar. Revisa la consola del navegador para ver el detalle técnico.");
-        return undefined;
-      }
-    };
-    guarded.__kucheV3012Guard=true;
-    window.editRecipe=guarded;
+ 'use strict';
+ function install(){
+  if(typeof window.editRecipe!=='function'||window.editRecipe.__kucheSafeEditor)return;
+  const previous=window.editRecipe;
+  function safeEdit(id){
+   const recipe=(window.recipes||[]).find(r=>String(r.id)===String(id));
+   if(!recipe)return;
+   let failure=null;
+   try{previous.apply(this,arguments);}catch(err){failure=err;console.error('KÜCHE: recuperación del editor de receta',err);}
+   const form=document.getElementById('recipeForm');
+   try{
+    const put=(id,value)=>{const el=document.getElementById(id);if(el&&value!==undefined&&value!==null)el.value=value;};
+    put('recipeName',recipe.name||'');put('recipeCategory',recipe.category||'');put('recipeYield',recipe.yield??recipe.yield_qty??1);
+    put('recipeStation',recipe.station||'');put('recipeLabor',recipe.laborPct??recipe.labor_pct??window.costSettings?.labor??0);
+    put('recipeIndirect',recipe.indirectPct??recipe.indirect_pct??window.costSettings?.indirect??0);
+    put('recipeProfit',recipe.profitPct??recipe.profit_pct??window.costSettings?.profit??0);
+    put('recipeVat',recipe.vatPct??recipe.vat_pct??window.costSettings?.vat??19);
+    const title=document.getElementById('recipeFormTitle');if(title)title.textContent='Editar receta';
+    const host=document.getElementById('recipeIngredients');
+    if(host&&Array.isArray(recipe.ingredients)){
+      host.innerHTML='';
+      recipe.ingredients.forEach(ing=>{try{if(typeof window.addRecipeIngredient==='function')window.addRecipeIngredient(ing);}catch(e){console.error('KÜCHE: ingrediente no cargado',ing,e);}});
+    }
+    if(form)form.classList.add('open');
+    if(typeof window.calculateRecipe==='function')window.calculateRecipe();
+    if(typeof window.renderRecipes==='function')window.renderRecipes();
+   }catch(err){console.error('KÜCHE: no se pudo reconstruir el formulario de receta',err);}
+   // No mostrar alerta falsa: el formulario se abre y cualquier vínculo faltante queda visible para corregir.
+   return !failure;
   }
-  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",install,{once:true});
-  else install();
-  setTimeout(install,1200);
+  safeEdit.__kucheSafeEditor=true;window.editRecipe=safeEdit;
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
+ window.addEventListener('load',install,{once:true});setTimeout(install,1400);
 })();
 </script>
 <!-- KUCHE V30.10: corrección real de edición y persistencia de costos vigentes -->
@@ -25555,49 +25603,27 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 (function(){
  'use strict';
  const $=id=>document.getElementById(id);
- // Retira wrappers antigos, inclusive wrappers que ficaram um dentro de outro,
- // e deixa somente um <details> para cada área real de personalización.
- function unwrapGenerated(host){
+ // Acordeones del personalizador principal: una sola capa por bloque. Las promociones
+ // ya generan sus propios <details>; no se deben envolver sus inputs ni subelementos.
+ function unwrap(host){
    if(!host)return;
-   let outer=host.closest('details.kuche-final-accordion');
-   if(!outer)return;
-   while(outer.parentElement){
-     const higher=outer.parentElement.closest('details.kuche-final-accordion');
-     if(!higher)break; outer=higher;
-   }
-   const parent=outer.parentElement;
-   if(parent){parent.insertBefore(host,outer);outer.remove();}
-   host.querySelectorAll('details.kuche-final-accordion').forEach(d=>d.remove());
-   delete host.dataset.kucheAccordionHost;
+   host.parentElement?.querySelectorAll(':scope > details.kuche-final-accordion').forEach(d=>{if(d.contains(host)){d.before(host);d.remove();}});
+   host.querySelectorAll('details.kuche-final-accordion').forEach(d=>{const body=d.querySelector('.kuche-final-accordion-body');if(body){while(body.firstChild)d.before(body.firstChild);}d.remove();});
    delete host.dataset.kucheAccordionFixed;
  }
- function wrapOnce(host,title){
+ function wrap(host,title){
    if(!host||host.dataset.kucheAccordionFixed==='1')return;
-   unwrapGenerated(host);
-   const parent=host.parentElement;if(!parent)return;
+   unwrap(host);const parent=host.parentElement;if(!parent)return;
    const details=document.createElement('details');details.className='kuche-final-accordion';
-   const summary=document.createElement('summary');
-   const count=host.querySelectorAll('input[type="checkbox"]').length;
-   summary.textContent=title+' ('+count+')';
+   const summary=document.createElement('summary');summary.textContent=title+' ('+host.querySelectorAll('input[type="checkbox"]').length+')';
    const body=document.createElement('div');body.className='kuche-final-accordion-body';
-   parent.insertBefore(details,host);details.append(summary,body);body.appendChild(host);
-   host.dataset.kucheAccordionFixed='1';host.dataset.kucheAccordionHost='1';
+   parent.insertBefore(details,host);details.append(summary,body);body.appendChild(host);host.dataset.kucheAccordionFixed='1';
  }
- function fixAccordions(){
-   wrapOnce($('productCustomizerRemoveBox'),'Quitar ingredientes');
-   wrapOnce($('productCustomizerExtraBox'),'Extras');
-   document.querySelectorAll('#promoCustomizerPanel .v307-unit').forEach(unit=>{
-     const rem=unit.querySelector(':scope > .v307-remove,:scope > .v307-removals,:scope > [data-role="unit-removals"],.v307-remove,.v307-removals,[data-role="unit-removals"]');
-     const ex=unit.querySelector(':scope > .v307-extras,:scope > .promo-unit-extras,:scope > [data-role="unit-extras"],.v307-extras,.promo-unit-extras,[data-role="unit-extras"]');
-     if(rem)wrapOnce(rem,'Quitar ingredientes');if(ex)wrapOnce(ex,'Extras');
-   });
- }
- // Se ejecuta al abrir el personalizador y después de que el HTML dinámico se renderiza.
- document.addEventListener('click',e=>{if(e.target.closest('#productCustomizerPanel,#promoCustomizerPanel'))requestAnimationFrame(fixAccordions)},true);
- document.addEventListener('change',e=>{if(e.target.closest('#productCustomizerPanel,#promoCustomizerPanel'))requestAnimationFrame(fixAccordions)},true);
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',fixAccordions);else fixAccordions();
- const observer=new MutationObserver(()=>{if(!window.__kucheFinalAccordionQueued){window.__kucheFinalAccordionQueued=true;requestAnimationFrame(()=>{window.__kucheFinalAccordionQueued=false;fixAccordions()})}});
- observer.observe(document.body,{childList:true,subtree:true});
+ function fix(){wrap($('productCustomizerRemoveBox'),'Quitar ingredientes');wrap($('productCustomizerExtraBox'),'Extras');}
+ document.addEventListener('click',e=>{if(e.target.closest('#productCustomizerPanel'))setTimeout(fix,0)},true);
+ document.addEventListener('change',e=>{if(e.target.closest('#productCustomizerPanel'))setTimeout(fix,0)},true);
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',fix,{once:true});else fix();
+ // El detalle por unidad de promoción ya está agrupado por V30.7. No volver a envolverlo.
  // Correctly calculate direct ingredients plus nested base recipes, recursively.
  function productById(id){return (window.inventory||[]).find(p=>String(p.id)===String(id));}
  function baseList(r){return Array.isArray(r?.baseComponents)?r.baseComponents:(Array.isArray(r?.base_components)?r.base_components:[])}
@@ -25656,6 +25682,48 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  // Refresh list after all wrappers have loaded, retaining original recipe objects.
  function refreshRecipes(){try{if(typeof window.renderRecipes==='function')window.renderRecipes()}catch(e){console.warn('KÜCHE: no se pudo refrescar el listado de recetas',e)}}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',refreshRecipes);else setTimeout(refreshRecipes,0);
+})();
+</script>
+
+
+<style id="kuche-final-dec23-fixes">
+:root{--kuche-atlantic:#001166;--kuche-snow:#F0F0E7;--kuche-ink:#17213d;--kuche-line:#d9ddea}
+html,body{background:var(--kuche-snow)!important;color:var(--kuche-ink)}
+.login-overlay{background:linear-gradient(145deg,#001166 0%,#071a58 100%)!important}
+.login-box,.login-card{background:#fff!important;color:var(--kuche-atlantic)!important}
+.login-box h1,.login-box h2,.login-box label,.login-box a{color:var(--kuche-atlantic)!important}
+.login-box input{background:#fff!important;color:#17213d!important;border-color:#d9ddea!important}
+.login-box button,.login-box .primary-button{background:var(--kuche-atlantic)!important;color:#fff!important}
+.primary-button,.btn-primary{background:var(--kuche-atlantic)!important;border-color:var(--kuche-atlantic)!important;color:#fff!important}
+.secondary-button,.recipe-card,.integral-panel,.v304-card,.v304-feature{border-color:var(--kuche-line)!important}
+.kuche-final-accordion{border:1px solid var(--kuche-line);border-radius:16px;background:#fff;margin:10px 0;overflow:hidden}
+.kuche-final-accordion>summary{padding:16px 18px;color:var(--kuche-atlantic);font-weight:750;cursor:pointer;list-style:none}
+.kuche-final-accordion>summary::-webkit-details-marker{display:none}
+.kuche-final-accordion>summary:after{content:'＋';float:right}.kuche-final-accordion[open]>summary:after{content:'−'}
+.kuche-final-accordion-body{padding:0 14px 14px}
+/* Eliminar accesos redundantes de tareas, inventario, merma y ayuda solo de la pantalla de mesas/comandas. */
+#v304-home .v304-tools button[onclick*="quick-tasks"],#v304-home .v304-tools button[onclick*="quick-count"],#v304-home .v304-tools button[onclick*="quick-waste"],#v304-home .v304-tools button[onclick*="help"],
+#v304-detail-bar button[onclick*="quick-tasks"],#v304-detail-bar button[onclick*="quick-count"],#v304-detail-bar button[onclick*="quick-waste"]{display:none!important}
+#v304-home .v304-tools{display:flex;flex-wrap:wrap;gap:10px}
+/* Evitar que títulos y nombres de preparaciones desaparezcan por contraste heredado. */
+.recipe-card-header,.recipe-card-header h3,.v304-detail-title,#v304-detail-title{color:var(--kuche-atlantic)!important}
+.recipe-card-header p,.recipe-card-header .category{color:#667085!important}
+</style>
+<script id="kuche-final-pos-and-cost-fixes">
+(function(){'use strict';
+ function hideMesaShortcuts(){
+  const roots=[document.getElementById('v304-home'),document.getElementById('v304-detail-bar')].filter(Boolean);
+  roots.forEach(root=>root.querySelectorAll('button').forEach(b=>{const t=(b.textContent||'').trim().toLocaleLowerCase('es');const action=b.getAttribute('onclick')||'';if(/^(tareas|inventario|merma|ayuda)$/.test(t)||/quick-(tasks|count|waste)/.test(action))b.remove();}));
+ }
+ function normalizeRecipeIngredientLabels(){
+  (window.recipes||[]).forEach(r=>(r.ingredients||[]).forEach(i=>{
+   if(!i.productName&&!i.product_name&&!i.name){const p=(window.inventory||[]).find(x=>String(x.id)===String(i.productId??i.product_id??i.inventoryId??i.materialId));if(p)i.productName=p.name;}
+  }));
+ }
+ function run(){hideMesaShortcuts();normalizeRecipeIngredientLabels();}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',run,{once:true});else run();
+ const obs=new MutationObserver(()=>{if(!window.__kucheFinalPosQueued){window.__kucheFinalPosQueued=true;requestAnimationFrame(()=>{window.__kucheFinalPosQueued=false;hideMesaShortcuts();});}});
+ if(document.body)obs.observe(document.body,{childList:true,subtree:true});
 })();
 </script>
 
