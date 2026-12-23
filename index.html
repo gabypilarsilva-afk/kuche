@@ -25711,5 +25711,124 @@ const mo=new MutationObserver(()=>{if(window.__kucheFinalMutationBusy)return;win
 const observe=()=>{if(document.body)mo.observe(document.body,{childList:true,subtree:true})};if(document.body)observe();else document.addEventListener('DOMContentLoaded',observe,{once:true});
 })();
 </script>
+
+<script id="kuche-review-fixes-20261223">
+/* KÜCHE · Correcciones revisión 23-12-2026 · capa final segura */
+(function(){
+'use strict';
+const $=id=>document.getElementById(id);
+const arr=()=>Array.isArray(window.recipes)?window.recipes:[];
+const inv=()=>Array.isArray(window.inventory)?window.inventory:[];
+const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+const num=v=>Number(v)||0;
+const money=v=>typeof window.formatMoney==='function'?window.formatMoney(num(v)):Math.round(num(v)).toLocaleString('es-CL');
+
+// 1) Accordion: marcar el host, no el details. Así MutationObserver nunca vuelve a envolverlo.
+function accordion(host,title){
+ if(!host||host.dataset.kucheAccordionHost==='1')return;
+ if(host.closest('details.kuche-final-accordion')){host.dataset.kucheAccordionHost='1';return;}
+ const parent=host.parentElement;if(!parent)return;
+ const d=document.createElement('details');d.className='kuche-final-accordion';
+ const s=document.createElement('summary');s.textContent=title;
+ const body=document.createElement('div');body.className='kuche-final-accordion-body';
+ parent.insertBefore(d,host);d.append(s,body);body.appendChild(host);host.dataset.kucheAccordionHost='1';
+}
+function accordionize(){
+ const r=$('productCustomizerRemoveBox'),e=$('productCustomizerExtraBox');
+ if(r)accordion(r,`Quitar ingredientes (${r.querySelectorAll('input[type=checkbox]').length})`);
+ if(e)accordion(e,`Extras (${e.querySelectorAll('input[type=checkbox]').length})`);
+ document.querySelectorAll('#promoCustomizerPanel .v307-unit').forEach(u=>{
+  const rem=u.querySelector('.v307-remove,.v307-removals,[data-role="unit-removals"]');
+  const ex=u.querySelector('.v307-extras,.promo-unit-extras,[data-role="unit-extras"]');
+  if(rem)accordion(rem,`Quitar ingredientes (${rem.querySelectorAll('input[type=checkbox]').length})`);
+  if(ex)accordion(ex,`Extras (${ex.querySelectorAll('input[type=checkbox]').length})`);
+ });
+}
+
+// 2) Editar receta directamente; evita el guard antiguo que lanzaba una alerta falsa.
+function editRecipeDirect(id){
+ const recipe=arr().find(r=>String(r.id)===String(id));if(!recipe)return;
+ try{editingRecipeId=recipe.id;}catch(_){window.editingRecipeId=recipe.id;}
+ const set=(id,v)=>{const el=$(id);if(el&&v!==undefined&&v!==null)el.value=v;};
+ set('recipeName',recipe.name);set('recipeCategory',recipe.category);set('recipeStation',recipe.station||'');set('recipeYield',recipe.yield||1);
+ set('recipeLabor',recipe.laborPct??window.costSettings?.labor??0);set('recipeIndirect',recipe.indirectPct??window.costSettings?.indirect??0);
+ set('recipeProfit',recipe.profitPct??window.costSettings?.profit??0);set('recipeVat',recipe.vatPct??window.costSettings?.vat??19);
+ set('recipeProfitMethod',recipe.profitMethod||window.costSettings?.profitMethod||'markup');
+ const auto=$('recipeAutoLabor');if(auto)auto.checked=recipe.laborAuto!==false;
+ set('recipePrepMinutes',recipe.prepMinutes||0);
+ try{window.loadRecipeLaborWorkers?.(recipe.laborWorkerId||'average');window.updateRecipeLaborMode?.();}catch(err){console.warn('KÜCHE: datos de mano de obra',err)}
+ const host=$('recipeIngredients');if(host){host.innerHTML='';(Array.isArray(recipe.ingredients)?recipe.ingredients:[]).forEach(ing=>{
+   const product=inv().find(p=>String(p.id)===String(ing.productId))||inv().find(p=>norm(p.name)===norm(ing.productName||ing.name));
+   const saved={...ing,productId:product?.id??ing.productId,productName:product?.name??ing.productName??ing.name};
+   if(typeof window.addRecipeIngredient==='function')window.addRecipeIngredient(saved);
+   const row=host.querySelectorAll('.recipe-row');const current=row[row.length-1];
+   if(current){const sel=current.querySelector('.recipeIngredientSelect'),q=current.querySelector('.recipeIngredientQuantity'),u=current.querySelector('.recipeIngredientUnit');
+    if(sel){if(product){sel.value=String(product.id);}else if(saved.productId){let op=[...sel.options].find(o=>String(o.value)===String(saved.productId));if(!op){op=new Option((saved.productName||'Ingrediente guardado')+' · sin coincidencia en Materia Prima',String(saved.productId));sel.add(op);}sel.value=String(saved.productId);}}
+    if(q)q.value=String(ing.quantity??ing.qty??1);if(u)u.value=String(ing.unit||ing.recipeUnit||product?.unit||'');
+   }
+  });}
+ const bases=$('recipeBaseComponents');if(bases){bases.innerHTML='';(Array.isArray(recipe.baseComponents)?recipe.baseComponents:[]).forEach(c=>window.addRecipeBaseComponent?.(c));}
+ const title=$('recipeFormTitle');if(title)title.textContent='Editar receta';$('recipeForm')?.classList.add('open');
+ try{window.calculateRecipe?.();}catch(err){console.error('KÜCHE: cálculo al editar receta',err)}
+ $('recipeForm')?.scrollIntoView({behavior:'auto',block:'start'});
+}
+window.editRecipe=editRecipeDirect;
+
+// 3) Costeo recursivo: cada receta base aporta su costo completo por unidad/rendimiento.
+function baseRows(recipe){return Array.isArray(recipe?.baseComponents)?recipe.baseComponents:[];}
+function calcBaseFull(recipe,seen=new Set()){
+ if(!recipe)return {rawCost:0,realCost:0};const key=String(recipe.id??recipe.name);if(seen.has(key))return {rawCost:0,realCost:0};
+ const next=new Set(seen);next.add(key);
+ let raw=0;for(const ing of (recipe.ingredients||[])){const p=inv().find(x=>String(x.id)===String(ing.productId))||inv().find(x=>norm(x.name)===norm(ing.productName||ing.name));if(p)raw+=Math.max(0,num(ing.quantity??ing.qty))*Math.max(0,num(p.cost??p.costNet??p.unitCost));}
+ const laborPct=num(recipe.laborPct??window.costSettings?.labor),indPct=num(recipe.indirectPct??window.costSettings?.indirect);
+ let labor=raw*laborPct/100;
+ if(recipe.laborAuto){let rate=num(recipe.laborRate);const workers=Array.isArray(window.staff)?window.staff:[];if(recipe.laborWorkerId&&recipe.laborWorkerId!=='average'){rate=num(workers.find(w=>String(w.id)===String(recipe.laborWorkerId))?.hourlyRate)||rate;}else{const active=workers.filter(w=>w.status==='activo'&&num(w.hourlyRate)>0);if(active.length)rate=active.reduce((a,w)=>a+num(w.hourlyRate),0)/active.length;}labor=num(recipe.prepMinutes)/60*rate;}
+ let indirect=raw*indPct/100;let real=raw+labor+indirect;
+ for(const c of baseRows(recipe)){const child=arr().find(r=>String(r.id)===String(c.recipeId));if(!child)continue;const qty=Math.max(0,num(c.quantity));const yieldN=Math.max(.0001,num(child.yield)||1);const cc=calcBaseFull(child,next);const factor=qty/yieldN;raw+=cc.rawCost*factor;real+=cc.realCost*factor;}
+ return {rawCost:raw,realCost:real};
+}
+function reprice(c,recipe){
+ const raw=Math.max(0,num(c.rawCost)),real=Math.max(0,num(c.realCost));
+ const labor=Math.max(0,real-raw-num(c.indirectAmount));
+ const indirectPct=num(c.indirectPct),profitPct=num(c.profitPct),vatPct=num(c.vatPct),method=c.method||c.profitMethod||'markup';
+ const indirect=raw*indirectPct/100;const total=raw+labor+indirect;
+ let net=0,profit=0;if(method==='margin'&&profitPct<100){net=total/(1-profitPct/100);profit=net-total;}else{profit=total*profitPct/100;net=total+profit;}
+ const vat=net*vatPct/100,yieldN=Math.max(1,num(c.yieldValue||recipe?.yield)||1);
+ return {...c,rawCost:raw,indirectAmount:indirect,laborAmount:labor,realCost:total,netPrice:net,profitAmount:profit,vatAmount:vat,finalPrice:net+vat,yieldValue:yieldN,costPerPortion:total/yieldN,finalPerPortion:(net+vat)/yieldN,foodCost:net>0?raw/net*100:0,realMargin:net>0?profit/net*100:0};
+}
+const oldSaved=window.calculateSavedRecipe;
+if(typeof oldSaved==='function'&&!oldSaved.__kucheFullBaseCost){const wrapped=function(recipe){const base=oldSaved.apply(this,arguments);if(!recipe)return base;const ownRaw=num(base?.rawCost);let addRaw=0,addReal=0;for(const c of baseRows(recipe)){const child=arr().find(r=>String(r.id)===String(c.recipeId));if(!child)continue;const x=calcBaseFull(child),factor=Math.max(0,num(c.quantity))/Math.max(.0001,num(child.yield)||1);addRaw+=x.rawCost*factor;addReal+=x.realCost*factor;}const result=reprice({...base,rawCost:ownRaw+addRaw,realCost:num(base?.realCost)+addRaw},recipe);return result;};wrapped.__kucheFullBaseCost=true;window.calculateSavedRecipe=wrapped;}
+const oldDraft=window.getCurrentRecipeCalculation;
+if(typeof oldDraft==='function'&&!oldDraft.__kucheFullBaseCost){const wrapped=function(){const c=oldDraft.apply(this,arguments);let addRaw=0;for(const row of document.querySelectorAll('#recipeBaseComponents .recipe-base-row')){const id=row.querySelector('.recipeBaseSelect')?.value,qty=num(row.querySelector('.recipeBaseQty')?.value),child=arr().find(r=>String(r.id)===String(id));if(!child||qty<=0)continue;const x=calcBaseFull(child),factor=qty/Math.max(.0001,num(child.yield)||1);addRaw+=x.rawCost*factor;}return reprice({...c,rawCost:num(c?.rawCost)+addRaw,realCost:num(c?.realCost)+addRaw}, {yield:num($('recipeYield')?.value)||1});};wrapped.__kucheFullBaseCost=true;window.getCurrentRecipeCalculation=wrapped;}
+
+// 4) Extras: no nested wrappers; preserve checked values and refresh accordion labels.
+function refreshAccordionLabels(){document.querySelectorAll('details.kuche-final-accordion').forEach(d=>{const h=d.querySelector(':scope > summary');const host=d.querySelector(':scope > .kuche-final-accordion-body > *');if(!h||!host)return;const count=host.querySelectorAll('input[type=checkbox]').length;const base=h.textContent.split(' (')[0];h.textContent=`${base} (${count})`;});}
+
+// 5) Remove only the three requested shortcuts from the active table detail, not from global modules.
+function cleanTableActions(){const root=$('v304-detail-bar')||$('posOrderContent');if(!root)return;root.querySelectorAll('button').forEach(b=>{const t=norm(b.textContent);if(['tareas','inventario','merma'].includes(t))b.remove();});$('v304-detail-bar')?.querySelectorAll('.kuche-final-actions').forEach(x=>x.remove());}
+
+// 6) Responsive controls; preserve original V304 action handlers and remove duplicate injected row.
+function styles(){if($('kuche-review-fixes-style'))return;const st=document.createElement('style');st.id='kuche-review-fixes-style';st.textContent=`
+ :root{--green-dark:#001166!important;--green:#001166!important;--primary:#001166!important;--brand-primary:#001166!important}
+ body.kuche-atlantic-theme{background:#F0F0E7!important;color:#001166}
+ body.kuche-atlantic-theme .recipe-card-header,body.kuche-atlantic-theme .recipe-base-header,body.kuche-atlantic-theme .recipe-section-header,body.kuche-atlantic-theme .v304-toolbar,body.kuche-atlantic-theme .v304-table-head{background:#001166!important;color:#F0F0E7!important}
+ body.kuche-atlantic-theme .recipe-base-used-head,body.kuche-atlantic-theme .recipe-base-used,body.kuche-atlantic-theme .recipe-info,body.kuche-atlantic-theme .recipe-help{background:#F0F0E7!important;color:#001166!important}
+ .kuche-final-accordion{border:1px solid #d6dbea;border-radius:14px;background:#fff;margin:10px 0;overflow:hidden}
+ .kuche-final-accordion>summary{list-style:none;cursor:pointer;padding:15px 17px;font-weight:700;color:#001166;display:flex;justify-content:space-between;align-items:center}
+ .kuche-final-accordion>summary::-webkit-details-marker{display:none}.kuche-final-accordion>summary:after{content:'+';font-size:22px}.kuche-final-accordion[open]>summary:after{content:'−'}
+ .kuche-final-accordion-body{padding:10px 14px 14px}.kuche-final-accordion-body>div{margin:0!important}
+ #v304-detail-bar .v304-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:9px!important;align-items:stretch!important}
+ #v304-detail-bar .v304-actions button{width:100%!important;min-width:0!important;min-height:48px!important;height:auto!important;white-space:normal!important;overflow-wrap:anywhere!important;border-radius:12px!important;padding:10px 12px!important;line-height:1.25!important;display:flex!important;align-items:center!important;justify-content:center!important}
+ #v304-detail-bar .kuche-final-actions{display:none!important}
+ #v304-detail-bar button{max-width:100%;box-sizing:border-box}
+ @media(min-width:700px){#v304-detail-bar .v304-actions{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+ `;document.head.appendChild(st);}
+function install(){styles();accordionize();refreshAccordionLabels();cleanTableActions();document.body?.classList.add('kuche-atlantic-theme');}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
+let queued=false;const mo=new MutationObserver(()=>{if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;install();});});
+function observe(){if(document.body)mo.observe(document.body,{childList:true,subtree:true});}if(document.body)observe();else document.addEventListener('DOMContentLoaded',observe,{once:true});
+})();
+
+</script>
 </body>
 </html>
