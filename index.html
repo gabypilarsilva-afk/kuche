@@ -1116,6 +1116,36 @@ button.primary-button:hover,.primary-button:hover,.btn-primary:hover{background-
 .card-header,.section-header,.recipe-section-header{background-color:#F0F0E7}
 .muted,.text-muted,.help-text,.field-help{color:#68718A}
 </style>
+
+<style id="kuche-login-touch-fix-v1">
+/* La pantalla de acceso debe quedar por encima de cualquier panel flotante del sistema. */
+#loginOverlay.login-overlay:not(.hidden),
+#passwordResetOverlay.login-overlay:not(.hidden),
+#organizationOverlay.login-overlay:not(.hidden),
+#signupOverlay.login-overlay:not(.hidden){
+  position:fixed!important;inset:0!important;z-index:2147483000!important;
+  display:flex!important;align-items:center!important;justify-content:center!important;
+  pointer-events:auto!important;isolation:isolate!important;
+}
+#loginOverlay .login-box,
+#passwordResetOverlay .login-box,
+#organizationOverlay .login-box,
+#signupOverlay .login-box{
+  position:relative!important;z-index:1!important;pointer-events:auto!important;
+  transform:none!important;filter:none!important;
+}
+#loginOverlay input,#passwordResetOverlay input,
+#organizationOverlay input,#signupOverlay input{
+  position:relative!important;z-index:2!important;pointer-events:auto!important;
+  opacity:1!important;visibility:visible!important;user-select:text!important;
+  -webkit-user-select:text!important;-webkit-appearance:none;touch-action:manipulation;
+}
+#loginOverlay label,#loginOverlay button,
+#passwordResetOverlay label,#passwordResetOverlay button{
+  pointer-events:auto!important;
+}
+</style>
+
 </head>
 
 <body>
