@@ -4280,6 +4280,72 @@ KÜCHE genera tickets térmicos estándar de 58 mm u 80 mm. La selección físic
 </main>
 </div>
 
+<script id="kuche-login-first-interval-gate">
+/* KÜCHE · Arranque protegido: no ejecutar procesos periódicos mientras la sesión no esté abierta.
+   Los temporizadores se conservan en memoria y se activan al cerrar los paneles de acceso. */
+(function(){
+  if(window.__kucheLoginIntervalGateInstalled)return;
+  window.__kucheLoginIntervalGateInstalled=true;
+  const nativeSetInterval=window.setInterval.bind(window);
+  const nativeClearInterval=window.clearInterval.bind(window);
+  const pending=new Map();
+  const active=new Map();
+  let nextId=-1;
+  let paused=true;
+  const overlayIds=['loginOverlay','organizationOverlay','signupOverlay','passwordResetOverlay'];
+  function accessVisible(){
+    return overlayIds.some(id=>{const el=document.getElementById(id);return !!el&&!el.classList.contains('hidden');});
+  }
+  function pause(){
+    if(paused)return;
+    paused=true;
+    for(const [id,nativeId] of active){
+      if(typeof id!=='number')continue;
+      nativeClearInterval(nativeId);
+      const item=active.get(id+'__item');
+      if(item)pending.set(id,item);
+    }
+    active.clear();
+  }
+  function resume(){
+    if(!paused||accessVisible())return;
+    paused=false;
+    for(const [id,item] of pending){
+      active.set(id,nativeSetInterval(item.fn,item.delay,...item.args));
+      active.set(id+'__item',item);
+    }
+    pending.clear();
+  }
+  window.setInterval=function(fn,delay,...args){
+    const id=nextId--;
+    const item={fn,delay,args};
+    if(paused||accessVisible())pending.set(id,item);
+    else{
+      active.set(id,nativeSetInterval(fn,delay,...args));
+      active.set(id+'__item',item);
+    }
+    return id;
+  };
+  window.clearInterval=function(id){
+    if(pending.delete(id))return;
+    if(active.has(id)){
+      nativeClearInterval(active.get(id));
+      active.delete(id);
+      active.delete(id+'__item');
+      return;
+    }
+    nativeClearInterval(id);
+  };
+  function observe(){
+    const observer=new MutationObserver(()=>{if(accessVisible())pause();else resume();});
+    for(const id of overlayIds){const el=document.getElementById(id);if(el)observer.observe(el,{attributes:true,attributeFilter:['class','style']});}
+    if(accessVisible())pause();else resume();
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',observe,{once:true});
+  else observe();
+  window.__kucheLoginIntervalGate={pendingCount:()=>pending.size,activeCount:()=>[...active.keys()].filter(k=>typeof k==='number').length,isPaused:()=>paused};
+})();
+</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 
